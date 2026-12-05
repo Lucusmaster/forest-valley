@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>心屿嵌入验收</title>
+    <link rel="icon" href="./assets/mark.svg" />
+    <style>
+      body {
+        font: 16px system-ui;
+        margin: 24px;
+        background: #f5f6ee;
+        color: #284437;
+      }
+      button {
+        padding: 8px;
+        margin: 3px;
+      }
+      iframe {
+        display: block;
+        width: 100%;
+        height: 72vh;
+        border: 1px solid #bbc8b8;
+      }
+      #log {
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>心屿嵌入验收</h1>
+    <button id="bg">开启模拟白噪音</button
+    ><button id="open">打开自然世界</button
+    ><button data-msg="pause">暂停</button
+    ><button data-msg="resume">恢复</button
+    ><button id="remove">释放世界</button>
+    <div id="mount"></div>
+    <p id="log" role="status"></p>
+    <script>
+      let frame, audio, noise;
+      const log = (t) =>
+        (document.querySelector("#log").textContent += t + "\n");
+      function message(type) {
+        frame?.contentWindow.postMessage(
+          { source: "xinyu-host", version: 1, type },
+          location.origin,
+        );
+      }
+      document.querySelector("#bg").onclick = () => {
+        if (!audio) {
+          audio = new AudioContext();
+          const buf = audio.createBuffer(
+            1,
+            audio.sampleRate * 2,
+            audio.sampleRate,
+          );
+          for (let i = 0; i < buf.length; i++)
+            buf.getChannelData(0)[i] = Math.random() * 2 - 1;
+          noise = audio.createBufferSource();
+          const gain = audio.createGain();
+          gain.gain.value = 0.025;
+          noise.buffer = buf;
+          noise.loop = true;
+          noise.connect(gain).connect(audio.destination);
+          noise.start();
+        }
+        audio.resume();
+        log("主页面白噪音播放中");
+      };
+      document.querySelector("#open").onclick = () => {
+        if (frame) return;
+        frame = document.createElement("iframe");
+        frame.title = "心屿自然世界";
+        frame.src = "./index.html?embed=1";
+        frame.allow = "autoplay; fullscreen";
+        document.querySelector("#mount").append(frame);
+      };
+      function remove() {
+        if (!frame) return;
+        const old = frame;
+        message("dispose");
+        setTimeout(() => {
+          old.remove();
+          if (frame === old) frame = null;
+          log("世界已移除，主页面声音状态 " + (audio?.state || "未开启"));
+        }, 100);
+      }
+      document.querySelector("#remove").onclick = remove;
+      document
+        .querySelectorAll("[data-msg]")
+        .forEach((b) => (b.onclick = () => message(b.dataset.msg)));
+      addEventListener("message", (e) => {
+        if (
+          e.origin !== location.origin ||
+          e.source !== frame?.contentWindow ||
+          e.data?.source !== "xinyu-world" ||
+          e.data.version !== 1
+        )
+          return;
+        if (e.data.type === "ready") log("世界 ready");
+        if (e.data.type === "exit") {
+          log("世界 exit");
+          remove();
+        }
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>心屿 · 提灯斗篷人独立预览</title>
+  <style>
+    :root {
+      --bg: #1c2224;
+      --panel: rgba(24, 30, 32, 0.86);
+      --border: rgba(235, 226, 206, 0.16);
+      --text: #efe8d8;
+      --muted: #b6b1a3;
+      --accent: #e8c78b;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    #viewport {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .hud {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      width: 310px;
+      max-height: calc(100vh - 28px);
+      overflow-y: auto;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+      font-size: 13px;
+    }
+    .hud h1 {
+      margin: 0 0 4px;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+    .hud p {
+      margin: 0 0 12px;
+      color: var(--muted);
+      line-height: 1.45;
+      font-size: 12px;
+    }
+    .group {
+      margin-bottom: 11px;
+    }
+    .group-label {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 6px;
+      letter-spacing: 0.04em;
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    button {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
+    button.active {
+      background: rgba(232, 199, 139, 0.22);
+      border-color: var(--accent);
+      color: #fff6e2;
+    }
+    .stats {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 11.5px;
+      line-height: 1.6;
+      color: #d9d2c3;
+    }
+    .stats strong { color: var(--accent); }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./node_modules/three/build/three.module.js",
+        "three/addons/": "./node_modules/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="viewport"></canvas>
+  <aside class="hud">
+    <h1>提灯斗篷人 · 独立预览</h1>
+    <p>左键拖拽旋转视角，滚轮缩放。同屏展示 6 套溪谷水粉配色与 3 种领饰变体。</p>
+
+    <div class="group">
+      <div class="group-label">持续姿态</div>
+      <div class="row" id="poseBtns">
+        <button data-pose="idle" class="active">站立待机</button>
+        <button data-pose="walk">缓步前行</button>
+        <button data-pose="sit">原地低坐</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-label">一次性互动（坐姿亦可用）</div>
+      <div class="row">
+        <button id="btnChime">轻敲风铃举灯</button>
+        <button id="btnWave">轻摇提灯致意</button>
+        <button id="btnReduced">减少动态：关</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-label">天色与光照</div>
+      <div class="row" id="skyBtns">
+        <button data-sky="day">白天晴</button>
+        <button data-sky="twilight" class="active">暮色柔光</button>
+        <button data-sky="starlight">星夜雨雾</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-label">渲染档位与机位</div>
+      <div class="row" id="tierBtns">
+        <button data-tier="standard" class="active">标准档 (≤8 draws)</button>
+        <button data-tier="performance">性能档 (≤5 draws)</button>
+      </div>
+      <div class="row" id="camBtns" style="margin-top:6px;">
+        <button data-cam="3">3m 近景</button>
+        <button data-cam="8" class="active">8m 中景</button>
+        <button data-cam="15">15m 远景</button>
+        <button data-cam="back">背面视角</button>
+      </div>
+    </div>
+
+    <div class="stats" id="statsBox">初始化中…</div>
+  </aside>
+
+  <script type="module">
+    import * as T from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    import {
+      TRAVELER_PALETTE_IDS,
+      createTravelerAvatar,
+      disposeTravelerAvatarCache,
+      measureAvatarMetrics,
+    } from "./traveler-avatar.js";
+
+    const canvas = document.getElementById("viewport");
+    const renderer = new T.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = T.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+
+    const scene = new T.Scene();
+    const camera = new T.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 2.2, 8.0);
+
+    const controls = new OrbitControls(camera, canvas);
+    controls.target.set(0, 1.05, 0);
+    controls.enableDamping = true;
+    controls.update();
+
+    const hemi = new T.HemisphereLight(0xc9d7df, 0x454a3f, 1.15);
+    const sun = new T.DirectionalLight(0xffe1b8, 1.1);
+    sun.position.set(6, 11, 7);
+    scene.add(hemi, sun);
+
+    const ground = new T.Mesh(
+      new T.CircleGeometry(14, 48),
+      new T.MeshStandardMaterial({ color: 0x3f4c43, roughness: 0.94 }),
+    );
+    ground.rotation.x = -Math.PI / 2;
+    scene.add(ground);
+
+    const grid = new T.GridHelper(16, 16, 0x6b7c6d, 0x4b584d);
+    grid.position.y = 0.004;
+    grid.material.opacity = 0.25;
+    grid.material.transparent = true;
+    scene.add(grid);
+
+    const SKIES = {
+      day: { bg: 0x9db8c4, fog: 0x9db8c4, hemiI: 1.15, sunI: 1.55, sunColor: 0xfff3dc, lampScale: 0.15 },
+      twilight: { bg: 0x3b4152, fog: 0x3b4152, hemiI: 1.05, sunI: 0.85, sunColor: 0xffc792, lampScale: 1.05 },
+      starlight: { bg: 0x19212c, fog: 0x19212c, hemiI: 0.72, sunI: 0.36, sunColor: 0xa7c0de, lampScale: 1.75 },
+    };
+
+    const state = {
+      pose: "idle",
+      sky: "twilight",
+      tier: "standard",
+      reducedMotion: false,
+    };
+
+    let avatars = [];
+
+    function rebuildAvatars() {
+      for (const a of avatars) a.dispose();
+      avatars = [];
+      disposeTravelerAvatarCache();
+
+      const spacing = 1.45;
+      const startX = -((TRAVELER_PALETTE_IDS.length - 1) * spacing) / 2;
+      TRAVELER_PALETTE_IDS.forEach((paletteId, idx) => {
+        const av = createTravelerAvatar({
+          palette: paletteId,
+          trimStyle: idx % 3,
+          tier: state.tier,
+          reducedMotion: state.reducedMotion,
+        });
+        av.root.position.set(startX + idx * spacing, 0, 0);
+        // Face camera (+Z) by rotating yaw = Math.PI since model forward is -Z.
+        av.root.rotation.y = Math.PI;
+        scene.add(av.root);
+        avatars.push(av);
+      });
+    }
+
+    function applySky(key) {
+      state.sky = key;
+      const cfg = SKIES[key];
+      scene.background = new T.Color(cfg.bg);
+      scene.fog = new T.FogExp2(cfg.fog, key === "starlight" ? 0.042 : 0.02);
+      hemi.intensity = cfg.hemiI;
+      sun.intensity = cfg.sunI;
+      sun.color.setHex(cfg.sunColor);
+    }
+
+    function setActive(containerId, attr, value) {
+      document.querySelectorAll(`#${containerId} button`).forEach(btn => {
+        btn.classList.toggle("active", btn.dataset[attr] === value);
+      });
+    }
+
+    document.getElementById("poseBtns").addEventListener("click", e => {
+      const btn = e.target.closest("button[data-pose]");
+      if (!btn) return;
+      state.pose = btn.dataset.pose;
+      setActive("poseBtns", "pose", state.pose);
+    });
+
+    document.getElementById("skyBtns").addEventListener("click", e => {
+      const btn = e.target.closest("button[data-sky]");
+      if (!btn) return;
+      applySky(btn.dataset.sky);
+      setActive("skyBtns", "sky", state.sky);
+    });
+
+    document.getElementById("tierBtns").addEventListener("click", e => {
+      const btn = e.target.closest("button[data-tier]");
+      if (!btn) return;
+      state.tier = btn.dataset.tier;
+      setActive("tierBtns", "tier", state.tier);
+      rebuildAvatars();
+    });
+
+    document.getElementById("camBtns").addEventListener("click", e => {
+      const btn = e.target.closest("button[data-cam]");
+      if (!btn) return;
+      const mode = btn.dataset.cam;
+      setActive("camBtns", "cam", mode);
+      controls.target.set(0, 1.05, 0);
+      if (mode === "3") camera.position.set(0, 1.55, 3.0);
+      else if (mode === "8") camera.position.set(0, 2.2, 8.0);
+      else if (mode === "15") camera.position.set(0, 3.6, 15.0);
+      else if (mode === "back") camera.position.set(0, 2.0, -7.2);
+      controls.update();
+    });
+
+    document.getElementById("btnChime").addEventListener("click", () => {
+      avatars.forEach(a => a.triggerChime());
+    });
+    document.getElementById("btnWave").addEventListener("click", () => {
+      avatars.forEach(a => a.triggerWave());
+    });
+    document.getElementById("btnReduced").addEventListener("click", e => {
+      state.reducedMotion = !state.reducedMotion;
+      e.target.textContent = `减少动态：${state.reducedMotion ? "开" : "关"}`;
+      e.target.classList.toggle("active", state.reducedMotion);
+    });
+
+    applySky("twilight");
+    rebuildAvatars();
+
+    const statsBox = document.getElementById("statsBox");
+    let last = performance.now();
+    let statsTick = 0;
+
+    function tick(now) {
+      requestAnimationFrame(tick);
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+
+      const lampScale = SKIES[state.sky].lampScale;
+      const speed = state.pose === "walk" ? 2.6 : 0;
+      for (const av of avatars) {
+        av.update(dt, {
+          pose: state.pose,
+          speed,
+          grounded: true,
+          lampScale,
+          reducedMotion: state.reducedMotion,
+        });
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+
+      statsTick += dt;
+      if (statsTick >= 0.2 && avatars[0]) {
+        statsTick = 0;
+        const m = measureAvatarMetrics(avatars[0].root);
+        statsBox.innerHTML =
+          `单角色可见 / 峰值绘制：<strong>${m.visibleDrawCalls} / ${m.peakDrawCalls}</strong><br>` +
+          `单角色峰值三角面：<strong>${m.peakTriangles}</strong><br>` +
+          `整屏 6 人 + 地面 calls：<strong>${renderer.info.render.calls}</strong><br>` +
+          `整屏 triangles：<strong>${renderer.info.render.triangles}</strong><br>` +
+          `当前眼高：<strong>${avatars[0].getEyeWorldY().toFixed(2)} m</strong>`;
+      }
+    }
+    requestAnimationFrame(tick);
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>

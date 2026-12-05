@@ -1,0 +1,1927 @@
+import { Vector3 } from "three";
+import { seasonLabels, resolveSeason } from "./seasons.js";
+import { campPoints, campfireLit } from "./forage-camp.js";
+import { guideFirefly, questEvent, recordVisitMoment } from "./residents.js";
+import { FishingSession } from "./fishing.js";
+import { createScene } from "./scene.js";
+import { corridorZone } from "./garden-corridor.js";
+import { bindCardInspector } from "./card-inspector.js";
+import { species } from "./ecology.js";
+import { createInteractions } from "./interactions.js";
+import { entryById, scenicEntries } from "./codex.js";
+import { instrumentMidi, ValleyInstrument } from "./instrument.js";
+import { CompanionFocus, evaluateFocusShot, focusDrift, focusDurations, focusFrameInterval, focusPresets, restCameraDrift, retreatMinutes, retreatPresets } from "./companion-focus.js";
+import { bgmTracks, defaultFocusTrack, focusPlaylist, trackById, ValleyMusicPlayer } from "./music-library.js";
+import { conchPoints, validateConchMelody } from "./sound-conch.js";
+import { normalizeWeather, weatherLabels } from "./weather.js";
+import { icon } from "./icons.js";
+import { drawMap } from "./map.js";
+import { slideStep } from "./movement.js";
+import { photoMetadata } from "./polaroid.js";
+import { skyLanternPoint } from "./valley-ritual-points.js";
+import { arrivalRadius, mapDistance, navigationPoint, normalizeNavTarget } from "./map-targets.js";
+import {
+  spawn, moonGate,
+  clamp,
+  walkHeight,
+  canWalk,
+  bridgeDeck,
+  onFishingDeck,
+  riverX,
+  riverHalfWidth,
+  bankDistance,
+  nearPath,
+  waterfalls,
+  sites, discoverySites, ground, canopyDeck, caveDeck, stoneDeck, secretRealmAt,
+  boardwalkDeck, lakeBoardwalk, lakeStillness, lakePavilion, riverStart,
+} from "./terrain.js";
+
+const ridge = sites.find((site) => site.id === "ridge");
+const [fallsZ] = waterfalls[1];
+const fallsX = riverX(fallsZ) + riverHalfWidth(fallsZ) - 1;
+const collisionCell = 4;
+const cellIndex = (position) => Math.floor(position / collisionCell);
+const cellKey = (x, z) => x + "," + z;
+const noColliders = [];
+const blend = (rate, dt) => 1 - Math.exp(-rate * dt);
+const baseFov = 68;
+const focusShots = {
+  campfire: [-37.35, 26.95, 1.12, ...campPoints.fire, .76],
+  lakeside: [lakePavilion.x - 1.76, lakePavilion.z + .9, 1.27, riverX(90), 88.4, .38],
+};
+const moves = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+const angleDifference = (to, from) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+const smoothstep = value => {
+  const progress = clamp(value, 0, 1);
+  return progress * progress * (3 - 2 * progress);
+};
+
+export class ValleyGame {
+  constructor(holder, audio, onPause, onMap, onCatch, options = {}) {
+    this.holder = holder;
+    this.audio = audio;
+    this.onPause = onPause;
+    this.onMap = onMap;
+    this.onMoodChange = options.onMoodChange;
+    this.onPaperBoat = options.onPaperBoat;
+    this.onCamp = options.onCamp;
+    this.onCardStand = options.onCardStand;
+    this.onUnlockSound = options.onUnlockSound;
+    this.onBreathing = options.onBreathing;
+    this.onStars = options.onStars;
+    this.onBottle = options.onBottle;
+    this.save = options.save;
+    this.options = options;
+    this.lookSensitivity = clamp(Number(options.lookSensitivity) || 1, 0.4, 2.4);
+    this.onSkyLantern = options.onSkyLantern;
+    this.companionFocus = new CompanionFocus();
+    this.music = new ValleyMusicPlayer(this.audio);
+    this.music.setEnabled(options.bgm !== false);
+    this.music.onTrackEnded = () => {
+      if (this.conchPlayback?.track) this.stopConch();
+    };
+    this.focusTrackId = null;
+    this.mountScene(options.atmosphere);
+    window.__VALLEY_DEBUG__ = {
+      getStats: () => ({ ...this.scene.getStats(), inEchoCave:this.inEchoCave, secretRealm:this.secretRealm?.id ?? null,
+        startupTiming: { stage1Ms: this.stage1Ms ?? null, stage2Ms: this.scene.getStage2Ms() },
+        navTarget: this.save.data.navTarget, acousticZone: this.acousticZone,
+        focusMode: this.companionFocus.stats(), focusRenderedFrames: this.focusRenderedFrames ?? 0,
+        conchPlaying: !!this.conchPlayback, music: this.music.stats() }),
+      completeFocusSession: () => this.completeFocusSession(),
+      startFocus: (preset = "campfire", minutes = 25) => this.startFocus(preset, minutes),
+      startRetreat: (preset = "lakeside") => this.startRetreat(preset),
+      nextFocusShot: () => this.nextFocusShot(),
+      setFocusAge: (seconds) => {
+        if (!this.companionFocus.session) return false;
+        this.companionFocus.session.startedAt = performance.now() - seconds * 1000;
+        this.lastFocusDraw = -Infinity;
+        this.updateCompanionFocus(performance.now(), 0.016, true);
+        return this.focusShotName;
+      },
+      triggerMeteor: () => this.scene.triggerMeteor(this.time, true),
+      stepFrame: (simulate = false, dt = .016, draw = true) => {
+        if (simulate) {
+          cancelAnimationFrame(this.frame);
+          this.tick(this.last + dt * 1000, draw);
+          return this.scene.getStats();
+        }
+        this.time += 0.016;
+        this.scene.render(this.time, 0.016, 0);
+        return this.scene.getStats();
+      },
+      setAtmosphere: (id, instant = true) => this.scene.setAtmosphere(id, instant),
+      setWeather: (id) => this.setWeather(id),
+      triggerThunder: (azimuth = 0) => this.scene.triggerThunder(this.time, azimuth),
+      setQuality: (mode) => this.scene.setQuality(mode),
+      getPlayerState: () => ({
+        x: this.x, z: this.z, yaw: this.yaw, speed: this.speed, fov: this.scene.camera.fov,
+        bob: this.bob, sprint: this.stickSprint, wind: this.sprintWind,
+        observation: this.scene.getObservationState(),
+        eye: this.eye, pitch: this.scene.camera.rotation.x, gesture: this.gesture?.kind ?? null,
+        feetY:this.feetY, grounded:this.grounded, walkable:this.fits(this.x,this.z),
+      }),
+      socialState: () => this.social && ({ id: this.social.room.peerId, peers: [...this.social.room.peers.values()].map(peer => peer.state),
+        relations: [...this.social.chat.relations], avatarMode: this.social.avatar.visibilityMode,
+        seatId: this.sitting ? this.socialSeat?.id : "" }),
+      teleport: (x, z, yaw, pitch = 0) => {
+        this.scene.ensureDestination(x, z);
+        this.endGesture();
+        this.sitting = false;
+        this.socialSeat = null;
+        this.gazeYaw = this.gazePitch = this.push = 0;
+        this.x = x;
+        this.z = z;
+        if (yaw !== undefined) this.yaw = yaw;
+        this.pitch = pitch;
+        this.feetY = this.walkHeight(x, z);
+        this.viewFeetY = this.feetY;
+        this.grounded = true;
+        this.updateSecretRealm();
+        this.soundAt = this.time;
+        this.updateSound();
+        this.pose(0);
+        this.scene.render(this.time, 0, 0);
+        this.updateHud();
+      },
+    };
+    this.controller = new AbortController();
+    this.keys = new Set();
+    this.touch = new Map();
+    this.joy = { x: 0, y: 0 };
+    this.time = 0;
+    this.hudActiveUntil = 4.5;
+    this.last = 0;
+    this.stepDist = 0;
+    this.splashAt = -10;
+    this.momentAt = { dew: -10, chime: -10 };
+    this.soundAt = -1;
+    this.running = false;
+    this.disposed = false;
+    this.contextLost = false;
+    this.cursorFree = false;
+    this.locked = false;
+    this.unlockExpected = false;
+    this.sprinting = false;
+    this.sprintPointerId = null;
+    this.reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+    this.note = document.querySelector("#resident-note");
+    this.act = document.querySelector("#act");
+    this.actLabel = document.querySelector("#act-label");
+    this.actIcon = document.querySelector("#act-icon");
+    this.beacon = document.querySelector("#act-beacon");
+    this.navGuide = document.querySelector("#nav-guide");
+    this.navMarker = document.querySelector("#nav-marker");
+    this.navName = this.navGuide.querySelector(".nav-name");
+    this.navDistances = [this.navGuide, this.navMarker].map(element => element.querySelector(".nav-distance"));
+    this.navGuide.addEventListener("click", () => { this.setNavTarget(null); this.goalHud?.update(true); this.clearFocus(); }, { signal: this.controller.signal });
+    this.crosshair = document.querySelector("#crosshair");
+    this.focusRing = this.crosshair.querySelector(".focus-ring");
+    this.needle = document.querySelector("#compass-needle");
+    this.banner = document.querySelector("#site-banner");
+    this.projection = new Vector3();
+    this.cameraPoint = new Vector3();
+    this.sprintButton = document.querySelector("#sprint");
+    this.jumpButton = document.querySelector("#jump");
+    this.cursorHint = document.querySelector("#cursor-hint");
+    this.stick = document.querySelector("#stick");
+    this.stickKnob = this.stick.querySelector("span");
+    this.hint = document.querySelector("#hint");
+    this.name = document.querySelector("#location-name");
+    this.bearing = document.querySelector("#bearing");
+    this.minimap = document.querySelector("#hud-map");
+    this.minimapPlayer = document.querySelector("#hud-map-player");
+    this.discovery = document.querySelector("#discovery");
+    this.gameScreen = holder.closest("#game");
+    this.hud = this.gameScreen.querySelector(".hud");
+    this.focusOverlay = document.querySelector("#focus-overlay");
+    this.focusVeil = document.querySelector("#focus-veil");
+    this.focusLabel = this.focusOverlay.querySelector(".focus-label");
+    this.focusProgress = this.focusOverlay.querySelector(".focus-progress");
+    this.focusShotBtn = this.focusOverlay.querySelector("#focus-shot");
+    this.focusMusic = this.focusOverlay.querySelector("#focus-music");
+    this.focusExit = this.focusOverlay.querySelector("#focus-exit") || this.focusOverlay.querySelector("button");
+    this.focusOrigin = new Vector3();
+    this.focusTarget = new Vector3();
+    this.focusFromPos = new Vector3();
+    this.focusToPos = new Vector3();
+    this.focusLookFrom = new Vector3();
+    this.focusLookTo = new Vector3();
+    this.focusStart = new Vector3();
+    this.focusRotation = this.scene.camera.quaternion.clone();
+    this.focusShotOffset = 0;
+    this.focusShotIndex = -1;
+    this.focusShotName = "";
+    this.focusCutAt = -Infinity;
+    this.restYaw = 0;
+    this.restPitch = 0;
+    this.lastLookAt = 0;
+    this.focusExit.addEventListener("click", () => this.endFocus(true, { gentleExit: true }), { signal: this.controller.signal });
+    this.focusShotBtn?.addEventListener("click", () => this.nextFocusShot(), { signal: this.controller.signal });
+    this.focusMusic?.addEventListener("click", () => this.cycleFocusTrack(), { signal: this.controller.signal });
+    this.dialog = document.querySelector("#dialog");
+    this.instrument = new ValleyInstrument(this, document.querySelector("#instrument"), document.querySelector("#music-button"));
+    this.cardPicker = bindCardInspector(document.querySelector("#card-inspector"), this.scene.cardInspector, {
+      standCards: this.scene.forageCamp.standCards,
+      isPinned: id => this.save.data.camp.easelCardId === id,
+      pinCard: id => {
+        this.save.data.camp.easelCardId = id;
+        this.scene.forageCamp.standCards();
+        this.save.schedule();
+        this.save.flush();
+        this.options.onEaselFeatured?.(id);
+      },
+      onClose: () => this.closeCardStand(),
+      onChat: options.onChatWithCard,
+      getCarryNote: options.getCarryNote,
+      reducedMotion: this.reduceMotion,
+      signal: this.controller.signal,
+    });
+    this.fishing = new FishingSession((phase, now, detail) => {
+      this.scene.setFishing(phase, now, detail, this.reduceMotion.matches, this.fishing.spot);
+      if (phase === "caught") {
+        this.clear();
+        this.scene.pulse(this.fishing.spot.target.x, this.fishing.spot.target.z, .45);
+        this.social?.ritual("fish", this.fishing.spot.target.x, this.fishing.spot.target.z);
+        this.record(detail.id, 1);
+        onCatch?.(detail);
+        if (!questEvent(this, "otter-1")) this.showDiscovery("钓到了" + detail.name, "已收入背包");
+      }
+      if (phase === "idle" && this.act.dataset.action === "skipFish") this.discovery.hidden = true;
+      if (phase === "missed") this.showDiscovery("空钩", detail === "early" ? "提竿早了，等浮漂下沉时再试。" : "鱼已经游开了，可以重新抛竿。");
+      if (phase === "waiting" || phase === "bite") {
+        this.scene.pulse(this.fishing.spot.target.x, this.fishing.spot.target.z, phase === "bite" ? .44 : .30);
+      }
+    });
+    this.restoreProgress();
+    this.bind();
+    this.scene.mountMultiplayer(this).then(social => { this.social = social; }).catch(error => console.warn("Valley multiplayer unavailable", error));
+  }
+  mountScene(atmosphere) {
+    const options = {
+      ...this.options, atmosphere,
+      onThunder: () => this.audio.thunder(),
+      onBambooKnock: (x, z) => this.audio.bambooKnock(...this.spatialSound(x, z)),
+      onDeferredColliders: colliders => this.indexColliders(colliders),
+    };
+    this.scene = createScene(this.holder, (x, z, strength) => {
+      const [distance, pan] = this.spatialSound(x, z);
+      this.audio.wings(strength * Math.exp(-distance / 7), pan);
+    }, options);
+    this.registry = createInteractions();
+    this.scene.setAutoCycle(Boolean(options.autoCycle));
+    this.collisionGrid = new Map();
+    this.indexColliders(this.scene.colliders);
+  }
+  indexColliders(colliders) {
+    for (const collider of colliders) {
+      const [x, z, radius] = collider;
+      for (let i = cellIndex(x - radius); i <= cellIndex(x + radius); i++) {
+        for (let j = cellIndex(z - radius); j <= cellIndex(z + radius); j++) {
+          const key = cellKey(i, j);
+          if (!this.collisionGrid.has(key)) this.collisionGrid.set(key, []);
+          this.collisionGrid.get(key).push(collider);
+        }
+      }
+    }
+  }
+  spatialSound(x, z) {
+    const dx = x - this.x, dz = z - this.z;
+    const distance = Math.hypot(dx, dz);
+    const pan = clamp((dx * Math.cos(this.yaw) - dz * Math.sin(this.yaw)) / Math.max(1, distance), -1, 1);
+    return [distance, pan];
+  }
+  toggleGardenLantern(light) {
+    const lit = this.scene.garden.toggleLantern(light);
+    this.audio.lanternChime(lit, this.spatialSound(light.x, light.z)[1]);
+  }
+  walkHeight(x, z) {
+    return walkHeight(x, z);
+  }
+  setSeason(id) {
+    if (!Object.hasOwn(seasonLabels, id)) return;
+    this.save.data.season = id;
+    this.save.schedule();
+    this.activeSeason = resolveSeason(id);
+    this.scene.setSeason(id);
+    if (!this.running) this.renderPreview();
+  }
+  sendSkyLantern() {
+    this.scene.launchSkyLantern(this.time);
+    this.social?.ritual("sky-lantern", skyLanternPoint.x, skyLanternPoint.z);
+    this.save.data.zoneProgress.skyLanternsSent++;
+    this.record("sky-lantern-glow", 2);
+    this.save.schedule();
+    this.audio.playNote(69, "kalimba");
+    this.showDiscovery("天灯已乘风", "看它缓缓升过山脊。");
+  }
+  restoreProgress() {
+    this.activeSeason = resolveSeason(this.save.data.season);
+    this.scene.setSeason(this.save.data.season);
+    this.instrument.setActive(false);
+    this.instrument.sheet.value = "";
+    this.instrument.custom = undefined;
+    this.instrument.recentMelody.length = 0;
+    this.refreshCloudProgress();
+    this.instrument.guide();
+    this.recentEntry = null;
+    this.scenicKey = "";
+    this.scenicTime = 0;
+    this.scenicStage = 0;
+    this.fireflyProgress = undefined;
+    this.fireflyGlowAt = undefined;
+    this.ridgeSeatAt = undefined;
+    this.scene.clearProgressEffects();
+    this.scene.setWeather(normalizeWeather(this.save.data.weather.current) || "sunny", this.time);
+    this.reset(this.save.data.lastPos);
+    this.scene.render(this.time, 0, 0);
+  }
+  refreshCloudProgress() {
+    this.discovered = new Set(this.save.data.discoveredSites.filter(id => discoverySites.some(site => site.id === id)));
+    this.discovered.add(sites[0].id);
+    this.observed = new Set(Object.keys(species).filter(id => this.save.data.codex[id]?.stage >= 2));
+    this.instrument.sync();
+  }
+  savePosition(flush = false) {
+    const position = this.save.data.lastPos;
+    if (this.grounded && this.fits(this.x, this.z) &&
+        (!position || Math.hypot(this.x - position.x, this.z - position.z) > .15 ||
+          Math.abs(this.yaw - position.yaw) > .06)) {
+      this.save.data.lastPos = { x: this.x, z: this.z, yaw: this.yaw };
+      this.save.schedule();
+    }
+    if (flush) this.save.flush();
+  }
+  record(id, stage) {
+    if (!Object.hasOwn(entryById, id)) return;
+    const records = this.save.data.codex;
+    const previous = records[id];
+    if (stage < 3) this.recentEntry = { id, time: performance.now() };
+    if (previous?.stage >= stage) return;
+    records[id] = { ...previous, stage, firstSeenAt: previous?.firstSeenAt ?? Date.now() };
+    this.save.schedule();
+    return true;
+  }
+  setWeather(id) {
+    id = normalizeWeather(id);
+    if (!id || this.save.data.weather.current === id) return;
+    this.save.data.weather.current = id;
+    if (id === "rain" || id === "thunder") recordVisitMoment(this.save, "rain-visit");
+    this.updateAcousticZone();
+    this.save.schedule();
+    this.scene.setWeather(id, this.time);
+    this.updateBearing();
+    if (!this.running) this.renderPreview();
+  }
+  sendBoat(petal = false) {
+    const { x, z } = this;
+    this.pushWater("boat", () => {
+      this.scene.launchBoat(x, z, this.time, petal);
+      this.social?.ritual("boat", x, z, { variant: petal });
+    });
+    this.audio.playNote(64, "kalimba");
+    this.save.data.stats.paperBoatsSent++;
+    this.save.schedule();
+    if (!questEvent(this, "otter-3")) this.showDiscovery("纸船顺着溪水漂远了", "");
+  }
+  sendLantern(star = false) {
+    const { x, z } = this;
+    this.save.data.rituals.lanternsSent++;
+    this.save.schedule();
+    this.pushWater("lantern", () => {
+      this.scene.lanternBottle.launch(x, z, this.time, star);
+      this.social?.ritual("river-lantern", x, z, { variant: star });
+      const center = riverX(z);
+      this.scene.ripple(center + clamp((x - center) * .2, -1.8, 1.8), z, null, null, { skipStone: false });
+    });
+    this.audio.playNote(69);
+    if (!questEvent(this, "otter-3")) this.showDiscovery("河灯顺着溪水漂远了", "");
+  }
+  pushWater(kind, launch) {
+    this.endGesture();
+    if (this.reduceMotion.matches) { launch(); return; }
+    const center = riverX(this.z);
+    const target = Math.abs(this.x - center) > .35 ? center : this.x - Math.sin(this.yaw);
+    const yaw = Math.atan2(this.x - target, -.3);
+    this.gesture = { kind, started: this.time, yaw, pitch: -.42, launch };
+    this.sitting = false;
+    this.setListening(false);
+  }
+  greetResident(spec, affinity, line, marker) {
+    this.endGesture();
+    this.wakeHud();
+    const height = spec.headHeight;
+    const anchor = this.scene.residentPositions[spec.id]?.headAnchor ?? [spec.x, this.walkHeight(spec.x, spec.z) + height, spec.z];
+    this.gesture = { kind: "resident", residentId:spec.id, started: this.time, anchor };
+    this.note.querySelector(".resident-name").textContent = spec.name;
+    this.note.querySelector(".resident-hearts").textContent = "♥ " + affinity;
+    this.note.querySelector(".resident-line").textContent = line;
+    const seal = this.note.querySelector(".resident-seal");
+    seal.textContent = marker;
+    seal.classList.toggle("complete", marker.startsWith("已"));
+    this.note.hidden = false;
+    this.positionResidentNote();
+  }
+  endGesture(launch = true) {
+    const gesture = this.gesture;
+    this.gesture = null;
+    if (launch && gesture?.kind !== "moonwatch") gesture?.launch?.();
+    if (this.note) this.note.hidden = true;
+  }
+  updateGesture(dt, moving, normalEye) {
+    let eye = normalEye, yaw = 0, pitch = 0, push = 0, afterPose;
+    const gesture = this.gesture, reduced = this.reduceMotion.matches;
+    if (gesture) {
+      const age = this.time - gesture.started;
+      if (gesture.anchor) {
+        const [x, y, z] = gesture.anchor;
+        const distance = Math.hypot(this.x - x, this.z - z);
+        if (moving || age >= 4.2 || distance > 3.6) this.endGesture();
+        else if (!reduced) {
+          eye = .85;
+          yaw = angleDifference(Math.atan2(this.x - x, this.z - z), this.yaw);
+          pitch = angleDifference(Math.atan2(y - this.viewFeetY - .85, Math.max(.25, distance)), this.pitch);
+        }
+      } else if (moving || reduced || age >= 1.35) this.endGesture();
+      else {
+        if (age >= .42 && gesture.launch) {
+          if (gesture.kind === "moonwatch") afterPose = gesture.launch;
+          else gesture.launch();
+          gesture.launch = null;
+        }
+        const weight = 1 - smoothstep((age - .67) / .65);
+        eye = normalEye + (1.08 - normalEye) * weight;
+        yaw = angleDifference(gesture.yaw, this.yaw) * weight;
+        pitch = angleDifference(gesture.pitch, this.pitch) * weight;
+        push = .22 * weight;
+      }
+    }
+    const settle = blend(gesture || Math.abs(this.gazePitch) > .005 || Math.abs(this.eye - .85) < .15 ? 9 : 4, dt);
+    this.eye += (eye - this.eye) * settle;
+    this.gazeYaw = reduced ? 0 : this.gazeYaw + (yaw - this.gazeYaw) * settle;
+    this.gazePitch = reduced ? 0 : this.gazePitch + (pitch - this.gazePitch) * settle;
+    this.push = reduced ? 0 : this.push + (push - this.push) * settle;
+    return afterPose;
+  }
+  positionResidentNote() {
+    if (this.note.hidden || !this.gesture?.anchor) return;
+    const camera = this.scene.camera;
+    camera.updateMatrixWorld();
+    const point = this.projectAnchor(this.gesture.anchor);
+    const width = this.holder.clientWidth || innerWidth, height = this.holder.clientHeight || innerHeight;
+    const behind = this.cameraPoint.z >= -camera.near;
+    const x = behind ? width / 2 : (point.x + 1) * width / 2;
+    const y = behind ? height * .48 : (1 - point.y) * height / 2;
+    const noteWidth = this.note.offsetWidth, noteHeight = this.note.offsetHeight;
+    const left = x + 38 + noteWidth > width - 14;
+    this.note.dataset.side = left ? "left" : "right";
+    this.note.style.setProperty("--note-x", (left ? x - noteWidth - 37 : x + 37) + "px");
+    this.note.style.setProperty("--note-y", (y - noteHeight * .73) + "px");
+    this.note.style.setProperty("--note-width", noteWidth + "px");
+    this.note.style.setProperty("--note-height", noteHeight + "px");
+  }
+  reset(position = null) {
+    this.endGesture(false);
+    this.gazeYaw = this.gazePitch = this.push = 0;
+    this.fishing.cancel(this.time);
+    this.ridgeSeatAt = undefined;
+    this.x = spawn.x;
+    this.z = spawn.z;
+    this.yaw = moonGate.yaw;
+    if (position?.z > 28) this.scene.ensureDestination(position.x, position.z);
+    if (position && [position.x, position.z, position.yaw].every(Number.isFinite) && this.fits(position.x, position.z)) {
+      ({ x: this.x, z: this.z, yaw: this.yaw } = position);
+    }
+    this.pitch = 0.025;
+    this.sitting = false;
+    this.setListening(false);
+    this.lean = 0;
+    this.eye = 1.65;
+    this.feetY = this.walkHeight(this.x, this.z);
+    this.viewFeetY = this.feetY;
+    this.verticalSpeed = 0;
+    this.grounded = true;
+    this.stepDist = 0;
+    this.walkCycle = 0;
+    this.bob = this.landingDip = this.sprintWind = 0;
+    this.lastBannerPlace = sites[0].id;
+    this.updateSecretRealm();
+    this.banner.hidden = true;
+    this.completedFocusUntil = 0;
+    this.jumpButton.setAttribute("aria-pressed", "false");
+    this.updateFov(baseFov, 0, true);
+    this.discoveryUntil = 0;
+    this.discovery.hidden = true;
+    this.scene.clearObservation();
+    this.clear();
+    this.pose();
+    this.updateHud();
+  }
+  pose(dt = 0) {
+    const cam = this.scene.camera;
+    if (this.grounded) this.feetY = this.walkHeight(this.x, this.z);
+    if (this.sitting && this.socialSeat) this.feetY += this.socialSeat.height;
+    const floor = this.feetY;
+    this.viewFeetY =
+      this.grounded && dt > 0
+        ? clamp(
+            floor + (this.viewFeetY - floor) * Math.exp(-18 * dt),
+            floor - 0.2,
+            floor + 0.2,
+          )
+        : floor;
+    const yaw = this.yaw + this.gazeYaw + this.restYaw;
+    cam.position.set(this.x - Math.sin(yaw) * this.push, this.viewFeetY + this.eye + this.bob - this.landingDip, this.z + this.lean - Math.cos(yaw) * this.push);
+    cam.rotation.set(this.instrument?.active ? -0.13 : clamp(this.pitch + this.gazePitch + this.restPitch, -1.25, 1.15), yaw, 0, "YXZ");
+  }
+  clear() {
+    this.keys.clear();
+    this.touch.clear();
+    this.speed = 0;
+    this.sprinting = false;
+    this.sprintPointerId = null;
+    this.releaseStick();
+  }
+  syncSprintButton() {
+    this.sprintButton.setAttribute("aria-pressed", String(this.sprinting || this.stickSprint));
+  }
+  releaseStick() {
+    this.stickId = null;
+    this.stickFullAt = null;
+    this.stickSprint = false;
+    this.joy.x = this.joy.y = 0;
+    this.stick.classList.remove("stick-active");
+    this.stick.style.left = "";
+    this.stick.style.top = "";
+    this.stickKnob.style.transform = "";
+    this.syncSprintButton();
+  }
+  moveStick(e) {
+    const maxRadius = 46;
+    let ox = this.stickOrigin[0], oy = this.stickOrigin[1];
+    let rawDx = e.clientX - ox, rawDy = e.clientY - oy;
+    const rawDist = Math.hypot(rawDx, rawDy);
+    // Adaptive floating follow: when the thumb drags past the outer ring, smoothly pull
+    // the joystick origin along so reversing direction is immediate.
+    if (rawDist > maxRadius) {
+      const pullX = e.clientX - (rawDx / rawDist) * maxRadius;
+      const pullY = e.clientY - (rawDy / rawDist) * maxRadius;
+      ox = clamp(pullX, 66, Math.max(66, innerWidth * .48));
+      oy = clamp(pullY, 76, Math.max(76, innerHeight - 66));
+      this.stickOrigin = [ox, oy];
+      this.stick.style.left = ox + "px";
+      this.stick.style.top = oy + "px";
+      rawDx = e.clientX - ox;
+      rawDy = e.clientY - oy;
+    }
+    const dx = rawDx / maxRadius;
+    const dy = rawDy / maxRadius;
+    const distance = Math.hypot(dx, dy);
+    const power = clamp((distance - .12) / .88, 0, 1);
+    const direction = distance ? power / distance : 0;
+    this.joy = { x: dx * direction, y: dy * direction };
+    this.stickKnob.style.transform = "translate(" + (this.joy.x * 34) + "px," + (this.joy.y * 34) + "px)";
+    this.stick.style.setProperty("--stick-angle", (distance ? Math.atan2(dx, -dy) : 0) + "rad");
+    if (power > .92) {
+      this.stickFullAt ??= this.time;
+    } else {
+      this.stickFullAt = null;
+      this.stickSprint = false;
+      this.syncSprintButton();
+    }
+  }
+  bind() {
+    const on = (el, type, fn, opts = {}) =>
+      el.addEventListener(type, fn, {
+        ...opts,
+        signal: this.controller.signal,
+      });
+    const canvas = this.scene.renderer.domElement;
+    for (const type of ["pointerdown", "pointerenter", "touchstart", "touchmove", "focusin"]) {
+      on(this.gameScreen, type, () => this.wakeHud(), { passive: true });
+    }
+    // Prevent iOS Safari two-finger / long-press text selection, copy callout, and pinch gestures in-world.
+    for (const type of ["selectstart", "contextmenu", "gesturestart", "gesturechange", "gestureend"]) {
+      on(this.gameScreen, type, (e) => {
+        if (e.target?.closest?.("input, textarea, dialog")) return;
+        e.preventDefault();
+      });
+    }
+    on(this.gameScreen, "touchstart", (e) => {
+      if (!this.running || e.target?.closest?.("input, textarea, dialog, .card-controls, #instrument")) return;
+      if (e.touches.length > 1 || e.target === canvas || e.target?.closest?.("#act, .movement-actions")) {
+        e.preventDefault();
+      }
+    }, { passive: false });
+    on(this.reduceMotion, "change", () => {
+      if (!this.reduceMotion.matches) return;
+      this.bob = 0;
+      this.landingDip = 0;
+      this.updateFov(baseFov, 0, true);
+      this.pose();
+      if (!this.running) this.renderPreview();
+    });
+    on(window, "keydown", (e) => {
+      if (!this.running || this.instrument.active || this.cardPicker.active || e.defaultPrevented) return;
+      if (this.companionFocus.session) {
+        if (e.code === "Escape") { e.preventDefault(); this.endFocus(true); }
+        else if (e.code === "KeyC" && !e.repeat) { e.preventDefault(); this.nextFocusShot(); }
+        return;
+      }
+      if (this.social?.key(e, true)) return;
+      if (e.code === "AltLeft" || e.code === "AltRight") {
+        e.preventDefault();
+        if (!e.repeat) this.releaseCursor();
+        return;
+      }
+      if (e.code === "KeyG" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (!e.repeat) this.goalHud?.follow();
+        return;
+      }
+      if (e.code === "KeyM" && !e.ctrlKey && !e.metaKey) {
+        if (!e.repeat) this.onMap?.();
+        return;
+      }
+      if (e.code === "KeyT" && !e.ctrlKey && !e.metaKey) {
+        if (!e.repeat) this.cycleAtmosphere();
+        return;
+      }
+      if (e.code === "KeyP" && !e.ctrlKey && !e.metaKey) {
+        if (!e.repeat) this.capturePhoto();
+        return;
+      }
+      if (e.code === "Space" && document.pointerLockElement !== canvas && e.target.closest?.("button")) return;
+      if (
+        [
+          "ArrowUp",
+          "ArrowDown",
+          "ArrowLeft",
+          "ArrowRight",
+          "Space",
+          "Tab",
+        ].includes(e.code)
+      ) {
+        if (e.code !== "Tab") e.preventDefault();
+      }
+      if (e.code === "Escape") {
+        e.preventDefault();
+        if (this.conchPlayback) this.stopConch();
+        else if (this.gesture) this.endGesture();
+        else this.onPause();
+        return;
+      }
+      if (moves.has(e.code)) this.endGesture();
+      if (e.code === "KeyE" && !e.repeat) this.interact();
+      if (e.code === "Space" && !e.repeat) this.jump();
+      this.keys.add(e.code);
+    });
+    on(window, "keyup", (e) => {
+      if (this.social?.key(e, false)) return;
+      if (e.code === "AltLeft" || e.code === "AltRight") {
+        e.preventDefault();
+        if (this.running && !this.instrument.active && !this.cardPicker.active && this.cursorFree) this.captureCursor();
+      }
+      this.keys.delete(e.code);
+    });
+    on(document, "pointerlockchange", () => {
+      if (document.pointerLockElement === canvas) {
+        this.locked = true;
+        this.lockedAt = performance.now();
+        if (!this.running || this.cursorFree) {
+          this.unlockExpected = true;
+          document.exitPointerLock();
+        }
+      } else if (this.locked) {
+        const expected = this.unlockExpected;
+        this.unlockExpected = false;
+        this.locked = false;
+        if (this.running && !this.cursorFree && !expected) this.onPause();
+      }
+    });
+    on(document, "mousemove", (e) => {
+      const pointerLocked = document.pointerLockElement === canvas;
+      if (this.running && !pointerLocked) this.wakeHud();
+      if (this.running && !this.cursorFree && pointerLocked) {
+        // Ignore OS/browser pointer-lock transition spikes that cause sudden camera whips.
+        if (performance.now() - (this.lockedAt || 0) < 60 && (Math.abs(e.movementX) > 160 || Math.abs(e.movementY) > 160)) return;
+        this.look(clamp(e.movementX, -220, 220), clamp(e.movementY, -220, 220), 0.0021);
+      }
+    });
+    on(this.gameScreen, "click", (e) => {
+      if (e.detail === 0) return;
+      const button = e.target.closest?.("button");
+      if (button && !button.closest(".valley-picker, #card-inspector")) button.blur();
+    });
+    on(canvas, "pointerdown", (e) => {
+      if (this.running) this.clearFocus();
+      if (!this.running || this.instrument.active || this.cardPicker.active || document.pointerLockElement === canvas) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      const mobile = document.body.classList.contains("touch");
+      if (e.pointerType === "mouse" && !e.altKey && !mobile && canvas.requestPointerLock) {
+        this.captureCursor();
+        return;
+      }
+      if (mobile && e.clientX < innerWidth * .50) {
+        if (this.stickId !== null) return;
+        this.stickId = e.pointerId;
+        const ox = clamp(e.clientX, 66, Math.max(66, innerWidth * .48));
+        const oy = clamp(e.clientY, 76, Math.max(76, innerHeight - 66));
+        this.stickOrigin = [ox, oy];
+        this.stick.style.left = ox + "px";
+        this.stick.style.top = oy + "px";
+        this.stick.style.setProperty("--stick-angle", "0rad");
+        this.stick.classList.add("stick-active");
+      } else {
+        if (this.touch.size) return;
+        this.touch.set(e.pointerId, [e.clientX, e.clientY]);
+      }
+      if (e.isTrusted) canvas.setPointerCapture(e.pointerId);
+    });
+    on(canvas, "pointermove", (e) => {
+      if (this.running && e.pointerId === this.stickId) {
+        this.wakeHud();
+        this.moveStick(e);
+        return;
+      }
+      let p = this.touch.get(e.pointerId);
+      if (!p || !this.running || document.pointerLockElement === canvas) return;
+      this.wakeHud();
+      this.look(
+        e.clientX - p[0],
+        e.clientY - p[1],
+        e.pointerType === "mouse" ? 0.0035 : 0.004,
+      );
+      this.touch.set(e.pointerId, [e.clientX, e.clientY]);
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+      on(canvas, type, (e) => {
+        if (this.stickId === e.pointerId) this.releaseStick();
+        this.touch.delete(e.pointerId);
+      });
+    let actTouchedAt = -Infinity;
+    on(this.act, "pointerdown", (e) => {
+      if (e.pointerType !== "touch" || !this.running) return;
+      e.preventDefault();
+      actTouchedAt = performance.now();
+      this.interact(true);
+    });
+    on(this.act, "click", () => {
+      if (performance.now() - actTouchedAt < 450) return;
+      this.interact(document.body.classList.contains("touch"));
+    });
+    on(this.sprintButton, "pointerdown", (e) => {
+      if (!this.running || this.sprintPointerId !== null) return;
+      e.preventDefault();
+      this.sprintPointerId = e.pointerId;
+      this.sprinting = true;
+      this.syncSprintButton();
+      if (e.isTrusted) this.sprintButton.setPointerCapture(e.pointerId);
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+      on(this.sprintButton, type, (e) => {
+        if (e.pointerId !== this.sprintPointerId) return;
+        this.sprintPointerId = null;
+        this.sprinting = false;
+        this.syncSprintButton();
+      });
+    for (const type of ["keydown", "keyup"]) on(this.sprintButton, type, e => {
+      if (!this.running || !["Space", "Enter"].includes(e.code)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.sprinting = type === "keydown" || this.sprintPointerId !== null;
+      this.syncSprintButton();
+    });
+    on(this.jumpButton, "pointerdown", (e) => {
+      if (!this.running) return;
+      e.preventDefault();
+      this.jump();
+    });
+    // Keyboard and assistive-technology activation also work on the mobile button.
+    on(this.jumpButton, "click", (e) => {
+      if (e.detail === 0) this.jump();
+    });
+    on(window, "resize", () => {
+      this.scene.resize();
+      if (this.instrument.active) this.instrument.syncHeld();
+      this.scene.render(this.time, 0, 0);
+      this.positionResidentNote();
+      this.updateInteractionAnchor(this.interaction(), 0);
+    });
+    on(screen.orientation || window, "change", () => {
+      if (this.running) this.onPause();
+    });
+    on(document, "visibilitychange", () => {
+      if (document.hidden) {
+        cancelAnimationFrame(this.frame);
+        this.frame = 0;
+        if (this.running) this.onPause("", { keepAudio: false });
+        else {
+          this.audioPaused = true;
+          this.audio.pause();
+          this.music.fadeOutAll();
+        }
+      } else if (!this.running && this.started && !this.disposed && !this.contextLost && !this.frame) {
+        this.last = performance.now();
+        this.frame = requestAnimationFrame(this.tick);
+      }
+    });
+    on(window, "blur", () => {
+      if (this.running) this.onPause();
+    });
+    on(canvas, "webglcontextlost", (e) => {
+      e.preventDefault();
+      this.contextLost = true;
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+      if (this.running) this.onPause("图形环境已中断。请返回入口并重新进入。");
+    });
+  }
+  setLookSensitivity(value) {
+    this.lookSensitivity = clamp(Number(value) || 1, 0.4, 2.4);
+    this.options.lookSensitivity = this.lookSensitivity;
+    return this.lookSensitivity;
+  }
+  look(dx, dy, k) {
+    if (this.fishing.phase === "caught" || this.companionFocus.session) return;
+    const scale = k * this.lookSensitivity;
+    if (Math.hypot(dx, dy) * scale > .016) this.endGesture();
+    this.yaw = (this.yaw - dx * scale) % (2 * Math.PI);
+    this.pitch = clamp(this.pitch - dy * scale, -1.32, 1.3);
+    this.lastLookAt = this.time;
+  }
+  clearFocus() {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && this.gameScreen.contains(active)) active.blur();
+  }
+  captureCursor() {
+    if (this.companionFocus.session || this.cardPicker.active) return;
+    if (!this.running) return;
+    this.clearFocus();
+    this.cursorFree = false;
+    this.updateCursor();
+    const canvas = this.scene.renderer.domElement;
+    if (document.body.classList.contains("touch") || !canvas.requestPointerLock)
+      return;
+    const fallback = () => {
+      if (!this.running || this.cursorFree || this.guidedDrag) return;
+      this.guidedDrag = true;
+      this.hint.textContent = "拖动画面环顾 · M 地图 · Esc 暂停";
+      this.hintUntil = this.time + 6;
+    };
+    try {
+      const request = canvas.requestPointerLock();
+      request?.catch(fallback);
+    } catch {
+      fallback();
+    }
+  }
+  releaseCursor() {
+    if (!this.running || document.body.classList.contains("touch")) return;
+    if (this.cursorFree) return;
+    this.wakeHud();
+    this.cursorFree = true;
+    this.clear();
+    if (document.pointerLockElement === this.scene.renderer.domElement) {
+      this.unlockExpected = true;
+      document.exitPointerLock();
+    }
+    this.updateCursor();
+  }
+  toggleCursor() {
+    if (!this.running || document.body.classList.contains("touch")) return;
+    if (this.cursorFree) {
+      this.captureCursor();
+      return;
+    }
+    this.releaseCursor();
+  }
+  updateCursor() {
+    const free = this.running && this.cursorFree;
+    document.body.classList.toggle("cursor-free", free);
+    this.cursorHint.hidden = !free || this.instrument.active || this.cardPicker.active;
+    this.cursorHint.textContent = free
+      ? "按住 Alt 使用鼠标 · 松开或点击场景继续环顾"
+      : "";
+  }
+  jump() {
+    if (this.companionFocus.session) return;
+    if (!this.running || this.fishing.phase === "caught") return;
+    this.endGesture();
+    if (!this.grounded) return;
+    this.social?.stand();
+    this.sitting = false;
+    this.setListening(false);
+    this.feetY = this.walkHeight(this.x, this.z);
+    this.verticalSpeed = 5.2;
+    this.grounded = false;
+    this.jumpButton.setAttribute("aria-pressed", "true");
+    this.stepDist = 0;
+  }
+  fits(x, z) {
+    if (!canWalk(x, z)) return false;
+    return !this.collidersAt(x, z).some(([cx, cz, r]) => (cx - x) ** 2 + (cz - z) ** 2 < r * r);
+  }
+  collidersAt = (x, z) => {
+    const nearby = this.collisionGrid.get(cellKey(cellIndex(x), cellIndex(z))) || noColliders;
+    return nearby.every(this.scene.isColliderActive) ? nearby : nearby.filter(this.scene.isColliderActive);
+  };
+  fitsPosition = (x, z) => this.fits(x, z);
+  canStep = (x, z) => {
+    if (!canWalk(x,z)) return false;
+    const lakeDeck = boardwalkDeck(this.x, this.z);
+    if (lakeDeck !== null && boardwalkDeck(x,z) === null && this.feetY >= lakeDeck - .16 &&
+      ![lakeBoardwalk.points[0], lakeBoardwalk.points.at(-1)].some(([ax, az]) => Math.hypot(x-ax,z-az) < 1.3)) return false;
+    const deck = canopyDeck(this.x,this.z);
+    // Handrails stop the player at raised edges and leave the ground-level entry open.
+    return deck === null || this.feetY < deck - .28 ||
+      deck - ground(this.x,this.z) < .54 || canopyDeck(x,z) !== null;
+  };
+  fitsStep = (x, z) => this.canStep(x,z) && this.fits(x,z);
+  moveStep(dx, dz) {
+    this.scene.ensureWalkReady(this.x + dx, this.z + dz);
+    [this.x, this.z] = slideStep(this.x, this.z, dx, dz, this.fitsStep, this.collidersAt, this.canStep);
+  }
+  updateSecretRealm() {
+    this.secretRealm = secretRealmAt(this.x,this.z,this.feetY);
+    this.inEchoCave = this.secretRealm?.id === "echo-cave";
+    this.updateAcousticZone();
+  }
+  updateAcousticZone(x = this.x, z = this.z, touring = false) {
+    const { camp, weather } = this.save.data;
+    const [fireX, fireZ] = campPoints.fire;
+    const rainy = weather.current === "rain" || weather.current === "thunder";
+    const zone = !touring && this.inEchoCave ? "cave" :
+      (this.listening && this.listeningSpot === "bridge") || bridgeDeck(x, z) !== null ? "bridge" :
+      rainy && camp.campfire === "rain-shelter" && Math.hypot(x - fireX, z - fireZ) < 3.2 ? "shelter" : "open";
+    if (this.acousticZone !== zone) {
+      this.acousticZone = zone;
+      this.audio.setAcousticZone(zone);
+    }
+    this.audio.setCorridorAcoustic?.(corridorZone(x, z));
+  }
+  setListening(listening, spot = "bridge") {
+    if (this.listening === listening && (!listening || spot === this.listeningSpot)) return;
+    this.listening = listening;
+    this.listeningSpot = listening ? spot : null;
+    this.gameScreen.classList.toggle("listening", listening);
+    this.listeningElapsed = 0;
+    this.soundAt = this.time;
+    if (listening && spot === "bridge") recordVisitMoment(this.save, "bridge-listen");
+  }
+  interaction() {
+    if (this.instrument.active || this.cardPicker.active || (!this.grounded && this.fishing.phase !== "caught")) return null;
+    return this.registry.resolve(this);
+  }
+  interact(touch = false) {
+    if (!this.running || this.companionFocus.session) return;
+    const entry = this.interaction();
+    if (!entry?.id) return;
+    if (entry.run(this) === false) return;
+    this.wakeHud();
+    if (touch) navigator.vibrate?.(12);
+    this.act.classList.remove("act-pressed");
+    void this.act.offsetWidth;
+    this.act.classList.add("act-pressed");
+    this.actPressedUntil = this.time + .35;
+    this.updateHud();
+  }
+  openCardStand(drawnCard) {
+    if (!this.running || this.cardPicker.active) return;
+    const canvas = this.scene.renderer.domElement;
+    this.cardStandCursor = { free: this.cursorFree, locked: document.pointerLockElement === canvas };
+    this.instrument.setActive(false);
+    this.scene.hideHeldInstrument();
+    this.endGesture();
+    this.stopConch();
+    this.setListening(false);
+    this.clear();
+    this.cursorFree = true;
+    if (this.cardStandCursor.locked) {
+      this.unlockExpected = true;
+      document.exitPointerLock();
+    }
+    this.gameScreen.classList.add("inspecting-card");
+    this.cardPicker.open(drawnCard ? 0 : this.scene.forageCamp.pickStandCard(this.scene.camera), drawnCard);
+    this.updateCursor();
+  }
+  closeCardStand(immediate = false) {
+    if (!this.cardPicker.active) {
+      if (immediate) this.scene.cardInspector.hide();
+      return;
+    }
+    this.cardPicker.close(immediate);
+    this.gameScreen.classList.remove("inspecting-card");
+    this.clear();
+    this.cursorFree = this.cardStandCursor.free;
+    const restoreLock = this.cardStandCursor.locked;
+    this.cardStandCursor = null;
+    this.updateCursor();
+    if (!immediate) {
+      this.updateHud();
+      if (restoreLock) this.captureCursor();
+      else if (!this.act.hidden) this.act.focus({ preventScroll: true });
+    }
+  }
+  wakeHud() {
+    this.hudActiveUntil = this.time + 4.5;
+    this.gameScreen.classList.remove("hud-idle");
+  }
+  showDiscovery(title, note) {
+    this.wakeHud();
+    this.discovery.textContent = title + "\n" + note;
+    this.discovery.hidden = false;
+    this.discoveryUntil = this.time + 4.8;
+  }
+  resizeMinimap() {
+    this.minimapPoint = drawMap(this.minimap, null, false, { compact: true }).point;
+    this.updateMinimap();
+  }
+  updateMinimap() {
+    const point = this.minimapPoint;
+    if (!point) return;
+    const [x, y] = point(this.x, this.z);
+    this.minimapPlayer.hidden = false;
+    this.minimapPlayer.style.transform =
+      `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) rotate(${-this.yaw}rad)`;
+  }
+  updateHud(dt = 0) {
+    this.updateMinimap();
+    this.goalHud?.update();
+    const entry = this.interaction();
+    const action = entry?.id || "";
+    if (action !== this.act.dataset.action) this.act.classList.remove("act-pressed");
+    if (this.act.hidden !== !action) this.act.hidden = !action;
+    this.act.dataset.action = action;
+    const label = entry?.label ?? "";
+    if (this.actLabel.textContent !== label) {
+      this.actLabel.textContent = label;
+      this.act.setAttribute("aria-label", label);
+    }
+    if (this.actIcon.dataset.icon !== (entry?.icon ?? "")) {
+      this.actIcon.dataset.icon = entry?.icon ?? "";
+      this.actIcon.innerHTML = entry ? icon(entry.icon) : "";
+    }
+    if (this.time >= this.actPressedUntil) this.act.classList.remove("act-pressed");
+    if (entry) this.wakeHud();
+    this.gameScreen.classList.toggle("hud-idle", this.time > this.hudActiveUntil &&
+      !entry && !this.instrument.active && !this.cursorFree &&
+      !this.dialog.open && !this.hud.matches(":hover"));
+    this.updateInteractionAnchor(entry, dt);
+    this.updateBearing(dt);
+    if (action === "skipFish") {
+      this.scene.clearObservation();
+      this.updateFocus(entry);
+      this.updateNavigation();
+      return;
+    }
+    let nearest = null, distance = 14;
+    for (const site of sites) {
+      const toSite = Math.hypot(this.x - site.x, this.z - site.z);
+      if (toSite < distance) {
+        nearest = site;
+        distance = toSite;
+      }
+    }
+    if (nearest && this.grounded && distance <= nearest.radius && discoverySites.includes(nearest) && !this.discovered.has(nearest.id)) {
+      this.discovered.add(nearest.id);
+      this.save.data.discoveredSites = [...this.discovered];
+      this.save.schedule();
+      this.showDiscovery(nearest.name, nearest.note);
+    } else if (this.grounded && this.speed < 0.75) {
+      const life = this.scene.observe(this.scene.camera, this.observed, dt);
+      if (life) {
+        this.observed.add(life);
+        this.record(life, 2);
+        this.completedFocusUntil = this.time + .36;
+        this.audio.playNote(88, "kalimba");
+        this.showDiscovery("观察到 · " + species[life].name, species[life].note);
+      }
+    } else if (dt > 0) this.scene.clearObservation();
+    if (dt > 0) this.observeScenery(nearest, distance, dt);
+    if (!this.discovery.hidden && this.time >= this.discoveryUntil) this.discovery.hidden = true;
+    const place = this.secretRealm?.name ?? nearest?.name ?? "山林小径";
+    if (this.name.textContent !== place) this.name.textContent = place;
+    const landmark = this.secretRealm ?? (nearest && distance <= nearest.radius ? nearest : null);
+    if (!landmark) this.lastBannerPlace = null;
+    if (landmark && this.grounded && landmark.id !== this.lastBannerPlace) {
+      this.lastBannerPlace = landmark.id;
+      this.banner.querySelector(".site-banner-title").textContent = landmark.name;
+      this.banner.querySelector(".site-banner-sub").textContent = landmark.note;
+      this.banner.hidden = true;
+      this.banner.classList.remove("banner-leaving");
+      void this.banner.offsetWidth;
+      this.banner.hidden = false;
+      this.bannerUntil = this.time + 2.4;
+      this.wakeHud();
+    }
+    if (!this.banner.hidden && this.time >= this.bannerUntil) this.banner.classList.add("banner-leaving");
+    if (!this.banner.hidden && this.time >= this.bannerUntil + .56) this.banner.hidden = true;
+    this.updateFocus(entry);
+    this.updateNavigation();
+  }
+  updateBearing(dt = 0) {
+    const heading = -this.yaw;
+    const angle = this.needleAngle ?? heading;
+    const delta = Math.atan2(Math.sin(heading - angle), Math.cos(heading - angle));
+    this.needleAngle = this.reduceMotion.matches || !dt ? heading : angle + delta * blend(12, dt);
+    this.needle.style.transform = "rotate(" + (this.needleAngle * 180 / Math.PI) + "deg)";
+    const weather = weatherLabels[this.save.data.weather.current] ?? weatherLabels.sunny;
+    const bearing = this.scene.getAtmosphere().name + " · " + weather;
+    if (this.bearing.textContent !== bearing) this.bearing.textContent = bearing;
+  }
+  updateFocus(entry) {
+    const { progress } = this.scene.getObservationState();
+    const complete = this.time < this.completedFocusUntil;
+    this.crosshair.classList.toggle("crosshair-ready", Boolean(entry));
+    this.crosshair.classList.toggle("crosshair-moving", !entry && this.speed > .35);
+    this.crosshair.classList.toggle("crosshair-focus", complete || progress > .02);
+    this.crosshair.classList.toggle("focus-complete", complete);
+    this.focusRing.style.strokeDashoffset = complete ? 0 : 1 - progress;
+  }
+  projectAnchor(point) {
+    const camera = this.scene.camera;
+    const vector = this.projection.fromArray(point);
+    this.cameraPoint.copy(vector).applyMatrix4(camera.matrixWorldInverse);
+    vector.project(camera);
+    return vector;
+  }
+  setNavTarget(spec) {
+    const next = normalizeNavTarget(spec, this.save.data);
+    if (spec && !next) return false;
+    this.save.data.navTarget = next;
+    this.save.schedule();
+    this.updateNavigation(false);
+    return true;
+  }
+  updateNavigation(arrive = true) {
+    const nav = this.save.data.navTarget;
+    const shown = Boolean(nav && this.running && !this.instrument.active && !this.dialog.open);
+    this.navGuide.hidden = this.navMarker.hidden = !shown;
+    if (!shown) return;
+    const destination = navigationPoint(nav, this.scene.residentPositions);
+    const dx = destination.x - this.x, dz = destination.z - this.z;
+    const distance = Math.hypot(dx, dz);
+    if (arrive && !nav.goal && this.grounded && distance < arrivalRadius(nav)) {
+      this.audio.playNote(81, "kalimba", .48);
+      this.showDiscovery("已到达 · " + nav.label, "一路走来，这里可以慢慢看。" );
+      this.setNavTarget(null);
+      return;
+    }
+    if (this.navName.textContent !== nav.label) {
+      this.navName.textContent = nav.label;
+      this.navGuide.setAttribute("aria-label", "取消导航目标：" + nav.label);
+    }
+    const meters = mapDistance(distance);
+    if (this.navMeters !== meters) {
+      this.navMeters = meters;
+      this.navDistances[0].textContent = `约 ${meters} 米`;
+      this.navDistances[1].textContent = `${meters} 米`;
+    }
+    const angle = Math.atan2(dx, -dz) + this.scene.camera.rotation.y;
+    this.navGuide.style.setProperty("--nav-angle", angle + "rad");
+    const ndc = this.projectAnchor([destination.x, this.walkHeight(destination.x, destination.z) + 1.65, destination.z]);
+    const width = this.holder.clientWidth || innerWidth, height = this.holder.clientHeight || innerHeight;
+    const behind = this.cameraPoint.z >= 0 || ndc.z > 1;
+    const touch = document.body.classList.contains("touch");
+    const bounds = { left: 48, right: width - 48, top: width < 760 ? 128 : 86, bottom: height - (touch ? 175 : 84) };
+    const projectedX = (ndc.x + 1) * width / 2, projectedY = (1 - ndc.y) * height / 2;
+    const edge = behind || !Number.isFinite(projectedX + projectedY) || projectedX < bounds.left || projectedX > bounds.right ||
+      projectedY < bounds.top || projectedY > bounds.bottom;
+    let x = projectedX, y = projectedY;
+    const centerX = width / 2, centerY = (bounds.top + bounds.bottom) / 2;
+    if (edge) {
+      let horizontal = behind ? Math.sin(angle) * width : x - centerX;
+      let vertical = behind ? -Math.cos(angle) * height * .55 : y - centerY;
+      if (!Number.isFinite(horizontal + vertical) || Math.abs(horizontal) + Math.abs(vertical) < .001) {
+        horizontal = 0; vertical = 1;
+      }
+      const extent = Math.max(Math.abs(horizontal) / Math.max(1,bounds.right-centerX),
+        Math.abs(vertical) / Math.max(1,bounds.bottom-centerY));
+      x = centerX + horizontal / extent;
+      y = centerY + vertical / extent;
+      this.navMarker.style.setProperty("--nav-angle", Math.atan2(horizontal, -vertical) + "rad");
+    }
+    const obstacles = [this.act, this.beacon].filter(element => !element.hidden).map(element => element.getBoundingClientRect());
+    const holder = obstacles.length ? this.holder.getBoundingClientRect() : null;
+    const clear = (u,v) => !obstacles.some(rect => u + holder.left + 44 > rect.left && u + holder.left - 44 < rect.right &&
+      v + holder.top + 19 > rect.top && v + holder.top - 19 < rect.bottom);
+    if (!clear(x,y)) {
+      const candidates = [[0,-62],[0,62],[-90,0],[90,0],[-130,-55],[130,-55]];
+      const found = candidates.map(([u,v]) => [clamp(x+u,bounds.left,bounds.right),clamp(y+v,bounds.top,bounds.bottom)])
+        .find(([u,v]) => clear(u,v));
+      if (!found) { this.navMarker.hidden = true; return; }
+      [x,y] = found;
+    }
+    this.navMarker.classList.toggle("nav-offscreen", edge);
+    this.navMarker.style.setProperty("--anchor-x", `${x}px`);
+    this.navMarker.style.setProperty("--anchor-y", `${y}px`);
+  }
+  positionAnchor(element, anchor, tracking, dt) {
+    const w = this.holder.clientWidth || innerWidth, h = this.holder.clientHeight || innerHeight;
+    const ndc = this.projectAnchor(anchor);
+    const behind = this.cameraPoint.z >= 0 || ndc.z > 1;
+    let x = Number.isFinite(ndc.x) ? ndc.x : 0;
+    let y = Number.isFinite(ndc.y) ? ndc.y : 0;
+    if (behind) {
+      const extent = Math.max(Math.abs(x) / .64, Math.abs(y) / .6);
+      if (extent < .001) { x = 0; y = -.6; }
+      else { x /= -extent; y /= -extent; }
+    }
+    const px = clamp((x + 1) / 2, .18, .82) * w;
+    const py = clamp((1 - y) / 2 * h, Math.max(.2 * h, 86), .8 * h);
+    const previous = this[tracking];
+    const k = previous && dt && !this.reduceMotion.matches ? blend(16, dt) : 1;
+    const next = [clamp(px + ((previous?.[0] ?? px) - px) * (1 - k), .18 * w, .82 * w),
+      clamp(py + ((previous?.[1] ?? py) - py) * (1 - k), Math.max(.2 * h, 86), .8 * h)];
+    element.style.setProperty("--anchor-x", next[0] + "px");
+    element.style.setProperty("--anchor-y", next[1] + "px");
+    this[tracking] = next;
+  }
+  updateInteractionAnchor(entry, dt) {
+    const desktop = !document.body.classList.contains("touch");
+    const anchored = desktop && entry?.anchor && !this.reduceMotion.matches;
+    const camera = this.scene.camera;
+    if (desktop && (anchored || !entry)) camera.updateMatrixWorld();
+    this.act.classList.toggle("act-anchored", Boolean(anchored));
+    if (anchored) this.positionAnchor(this.act, entry.anchor, "actPosition", dt);
+    else this.actPosition = null;
+    const beacon = desktop && !entry && this.grounded && !this.instrument.active && !this.cursorFree &&
+      this.registry.findBeacon(this, point => {
+        const ndc = this.projectAnchor(point);
+        return this.cameraPoint.z < -camera.near && ndc.z <= 1 && Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1;
+      });
+    this.beacon.hidden = !beacon;
+    if (beacon) this.positionAnchor(this.beacon, beacon, "beaconPosition", dt);
+    else this.beaconPosition = null;
+  }
+  observeScenery(site, distance, dt) {
+    const sky = this.scene.getAtmosphere().id;
+    const weather = this.save.data.weather.current;
+    const key = this.grounded && this.speed < 0.25 && site && distance < site.radius
+      ? site.id + ":" + weather + ":" + sky : "";
+    if (key !== this.scenicKey) {
+      this.scenicKey = key;
+      this.scenicTime = 0;
+      this.scenicStage = 0;
+    }
+    if (!key) return;
+    this.scenicTime += dt;
+    const stage = this.scenicTime >= 6 ? 2 : this.scenicTime >= 2.5 ? 1 : 0;
+    if (stage <= this.scenicStage) return;
+    this.scenicStage = stage;
+    for (const id of scenicEntries(site.id, weather, sky)) {
+      if (!id || this.save.data.codex[id]?.stage >= stage) continue;
+      if (this.record(id, stage)) this.showDiscovery(entryById[id].name, entryById[id].note);
+    }
+  }
+  footstep(fast = false) {
+    const { x, z } = this;
+    const bank = bankDistance(x, z);
+    let surface = "grass";
+    if (bridgeDeck(x, z) !== null || onFishingDeck(x, z) ||
+      boardwalkDeck(x, z) !== null || canopyDeck(x, z) !== null) surface = "wood";
+    else if (caveDeck(x, z) !== null || stoneDeck(x, z) !== null) surface = "stone";
+    else if (bank < .45) surface = "shallow";
+    else if (nearPath(x, z) < 1.45) surface = "earth";
+    else if (bank < 3.6) surface = "stone";
+    else if (this.scene.canopyCover(x, z) > .42) surface = "leaves";
+    this.audio.step(surface, fast);
+  }
+  updateSound(x = this.x, z = this.z, touring = false) {
+    if (this.time < this.soundAt) return;
+    this.soundAt = this.time + 0.09;
+    this.updateAcousticZone(x, z, touring);
+    const streamZ = Math.max(riverStart + 1, z);
+    const dx = riverX(streamZ) - x, dz = streamZ - z;
+    const yaw = touring ? this.scene.camera.rotation.y : this.yaw;
+    const rightX = Math.cos(yaw), rightZ = -Math.sin(yaw);
+    const pan = clamp((dx * rightX + dz * rightZ) / Math.max(1, Math.hypot(dx, dz)), -1, 1);
+    const wind = Math.max(
+      clamp((this.feetY - 5) / 12, 0, 1),
+      Math.exp(-Math.hypot(x - ridge.x, z - ridge.z) / 13),
+    );
+    const streamDistance = Math.max(0, bankDistance(x, z) + 3.3);
+    const fallX = fallsX - x, fallZ = fallsZ - z;
+    const fallsDistance = Math.hypot(fallX, fallZ);
+    const fallsPan = (fallX * rightX + fallZ * rightZ) / Math.max(1, fallsDistance);
+    const mood = this.scene.getAtmosphere().audioMood;
+    const lake = lakeStillness(z) * Math.exp(-streamDistance / 13);
+    const [fireX, fireZ] = campPoints.fire;
+    this.audio.campfire(Math.hypot(x - fireX, z - fireZ), campfireLit(this.save.data.camp));
+    this.audio.environment(streamDistance, pan, Math.min(1, wind + this.sprintWind), this.listening, fallsDistance, fallsPan, mood, this.save.data.weather.current, lake);
+  }
+  syncMusic() {
+    if (!this.music) return;
+    if (this.audioPaused || (!this.running && !this.started) || this.instrument.active) {
+      this.music.fadeOutAll();
+      return;
+    }
+    if (this.conchPlayback) {
+      if (this.conchPlayback.track) {
+        this.music.play(this.conchPlayback.track, { mode: "conch", loop: false, level: 0.72 });
+      } else {
+        this.music.fadeOutAll();
+      }
+      return;
+    }
+    if (this.companionFocus.session) {
+      if (this.focusTrackId) {
+        this.music.play(this.focusTrackId, { mode: "focus", loop: true, level: 0.56 });
+      } else {
+        this.music.fadeOutAll();
+      }
+      return;
+    }
+    const bgm = bgmTracks[this.scene.getAtmosphere().id] || bgmTracks.dusk;
+    this.music.play(bgm, { mode: "bgm", loop: true, level: 0.34 });
+  }
+  updateFocusMusicButton() {
+    if (!this.focusMusic) return;
+    const track = this.focusTrackId ? trackById[this.focusTrackId] : null;
+    this.focusMusic.textContent = track ? `♪ ${track.title}` : "♪ 仅自然声";
+    this.focusMusic.setAttribute("aria-label", track ? `切换伴读乐曲（当前：${track.title}）` : "切换伴读乐曲（当前：仅自然声）");
+  }
+  cycleFocusTrack() {
+    if (!this.companionFocus.session) return;
+    const ids = [...focusPlaylist.map(track => track.id), null];
+    const index = ids.indexOf(this.focusTrackId);
+    this.focusTrackId = ids[(index + 1) % ids.length];
+    this.updateFocusMusicButton();
+    this.syncMusic();
+  }
+  startFocus(preset, minutes, trackId = undefined, { retreat = false } = {}) {
+    const started = retreat
+      ? this.companionFocus.startRetreat(preset, minutes, performance.now())
+      : this.companionFocus.start(preset, minutes, performance.now());
+    if (!this.running || !started) return false;
+    if (preset === "lakeside") this.scene.ensureDestination(lakePavilion.x, lakePavilion.z);
+    if (preset === "campfire" && !campfireLit(this.save.data.camp)) {
+      this.save.data.camp.campfire = "basic-fire";
+      this.save.schedule();
+    }
+    this.focusTrackId = trackId === undefined ? defaultFocusTrack(preset).id : (trackId && trackById[trackId] ? trackId : null);
+    this.stopConch();
+    this.instrument.setActive(false);
+    this.fishing.cancel(this.time);
+    this.endGesture();
+    this.setListening(false);
+    this.clear();
+    this.releaseCursor();
+    this.clearFocus();
+    this.focusStart.copy(this.scene.camera.position);
+    this.focusRotation.copy(this.scene.camera.quaternion);
+    this.focusShotOffset = 0;
+    this.focusShotIndex = -1;
+    this.focusShotName = "";
+    this.focusCutAt = -Infinity;
+    const [x, z, height, targetX, targetZ, targetHeight] = focusShots[preset];
+    this.focusOrigin.set(x, this.walkHeight(x, z) + height, z);
+    this.focusTarget.set(targetX, this.walkHeight(targetX, targetZ) + targetHeight, targetZ);
+    this.lastFocusDraw = -Infinity;
+    this.focusRenderedFrames = 0;
+    this.nextFocusProgress = -Infinity;
+    this.focusLabel.textContent = retreat
+      ? `${retreatPresets[preset]} · 两分钟微逃离`
+      : `${focusPresets[preset]}中 · ${focusDurations[minutes]}`;
+    this.focusProgress.style.strokeDashoffset = "1";
+    this.updateFocusShotButton(preset === "lakeside" ? "水亭望湖" : "炉火近景");
+    this.updateFocusMusicButton();
+    if (this.focusVeil) this.focusVeil.style.opacity = "0";
+    this.gameScreen.classList.add("desk-focus");
+    this.focusOverlay.hidden = false;
+    this.focusExit.focus({ preventScroll: true });
+    this.soundAt = this.time;
+    this.updateSound(x, z, true);
+    this.syncMusic();
+    return true;
+  }
+  startRetreat(preset = "lakeside") {
+    const validPreset = Object.hasOwn(retreatPresets, preset) ? preset : "lakeside";
+    if (validPreset === "lakeside") {
+      this.scene.ensureDestination(lakePavilion.x - 1.15, lakePavilion.z + .55);
+      this.x = lakePavilion.x - 1.15;
+      this.z = lakePavilion.z + 0.55;
+      this.yaw = 0.28;
+      this.pitch = -0.04;
+      recordVisitMoment(this.save, "lake-watch");
+    } else {
+      this.x = -36.8;
+      this.z = 25.9;
+      this.yaw = -2.25;
+      this.pitch = -0.05;
+    }
+    this.feetY = this.walkHeight(this.x, this.z);
+    this.viewFeetY = this.feetY;
+    this.grounded = true;
+    this.pose(0);
+    return this.startFocus(validPreset, retreatMinutes, undefined, { retreat: true });
+  }
+  updateFocusShotButton(name) {
+    if (!this.focusShotBtn) return;
+    this.focusShotBtn.textContent = `镜头 · ${name}`;
+  }
+  nextFocusShot() {
+    if (!this.companionFocus.session) return;
+    this.focusShotOffset++;
+    this.focusCutAt = performance.now();
+    this.lastFocusDraw = -Infinity;
+  }
+  endFocus(lock = false, { gentleExit = false } = {}) {
+    const session = this.companionFocus.finish();
+    if (!session) return null;
+    this.focusTrackId = null;
+    this.focusShotOffset = 0;
+    this.focusShotIndex = -1;
+    if (this.focusVeil) this.focusVeil.style.opacity = "0";
+    this.focusOverlay.hidden = true;
+    this.gameScreen.classList.remove("desk-focus");
+    this.updateFov(baseFov, 0, true);
+    this.clear();
+    this.clearFocus();
+    this.pose(0);
+    this.soundAt = this.time;
+    this.updateSound();
+    this.updateHud();
+    this.syncMusic();
+    if (gentleExit && session.mode === "retreat") {
+      this.showDiscovery("随时起身，这段安静同样完整", "你现在就在水边，可以自由走走，或随时返回心屿。");
+    }
+    if (lock) this.captureCursor();
+    return session;
+  }
+  completeFocusSession() {
+    const session = this.endFocus();
+    if (!session) return false;
+    if (session.mode === "retreat") {
+      this.audio.teaChime();
+      this.showDiscovery("这两分钟的风，已经归你了", "可以起身在附近走走，也可以随时返回心屿。");
+      return true;
+    }
+    const { stats, inventory } = this.save.data;
+    stats.focusSessions++;
+    stats.roastedPinecones++;
+    inventory.materials.pinecone = (inventory.materials.pinecone || 0) + 1;
+    this.unlockWorldSound("moon-lake-wind", "月湖芦风", false);
+    this.save.schedule();
+    this.save.flush();
+    this.audio.teaChime();
+    this.options.onFocusComplete?.(session);
+    return true;
+  }
+  updateCompanionFocus(now, dt, draw) {
+    const session = this.companionFocus.session;
+    const age = Math.max(0, (now - session.startedAt) / 1000);
+    const progress = this.companionFocus.progress(now);
+    if (progress >= 1) { this.completeFocusSession(); return; }
+    if (now >= this.nextFocusProgress) {
+      this.focusProgress.style.strokeDashoffset = String(1 - progress);
+      this.nextFocusProgress = now + 1000;
+    }
+    if (draw && now - this.lastFocusDraw >= focusFrameInterval) {
+      const motion = this.reduceMotion.matches;
+      const camera = this.scene.camera;
+      const preset = session.preset;
+      const frame = evaluateFocusShot(preset, age, this.focusShotOffset, motion);
+      const { shot, ease } = frame;
+
+      // Anchor coordinates in world space for the active preset
+      const ax = preset === "campfire" ? campPoints.fire[0] : lakePavilion.x;
+      const az = preset === "campfire" ? campPoints.fire[1] : lakePavilion.z;
+      const [fx, fz, fh] = shot.from;
+      const [tx, tz, th] = shot.to;
+      const [lfx, lfz, lfh] = shot.lookFrom;
+      const [ltx, ltz, lth] = shot.lookTo;
+
+      const wx0 = ax + fx, wz0 = az + fz;
+      const wx1 = ax + tx, wz1 = az + tz;
+      const lx0 = ax + lfx, lz0 = az + lfz;
+      const lx1 = ax + ltx, lz1 = az + ltz;
+
+      this.focusFromPos.set(wx0, this.walkHeight(wx0, wz0) + fh, wz0);
+      this.focusToPos.set(wx1, this.walkHeight(wx1, wz1) + th, wz1);
+      this.focusLookFrom.set(lx0, this.walkHeight(lx0, lz0) + lfh, lz0);
+      this.focusLookTo.set(lx1, this.walkHeight(lx1, lz1) + lth, lz1);
+
+      this.focusOrigin.copy(this.focusFromPos).lerp(this.focusToPos, ease);
+      // Subtle perpendicular arc gives an organic cinema dolly feel instead of a straight rail.
+      if (!motion && shot.arc) {
+        const arc = Math.sin(ease * Math.PI) * shot.arc;
+        const dx = wx1 - wx0, dz = wz1 - wz0;
+        const dlen = Math.hypot(dx, dz) || 1;
+        this.focusOrigin.x += (-dz / dlen) * arc;
+        this.focusOrigin.z += (dx / dlen) * arc;
+      }
+      this.focusTarget.copy(this.focusLookFrom).lerp(this.focusLookTo, ease);
+
+      if (frame.shotIndex !== this.focusShotIndex) {
+        this.focusShotIndex = frame.shotIndex;
+        this.focusShotName = frame.shotName;
+        this.updateFocusShotButton(frame.shotName);
+      }
+
+      // First shot smoothly glides in from player's standing camera; subsequent shots dissolve cleanly.
+      const isInitialEntry = age < 2.6 && this.focusShotOffset === 0;
+      const settle = motion || !isInitialEntry ? 1 : smoothstep(age / 2.5);
+      camera.position.copy(this.focusStart).lerp(this.focusOrigin, settle);
+      camera.position.x += settle * focusDrift(age, motion) * 0.6;
+      camera.lookAt(this.focusTarget);
+      if (settle < 1) camera.quaternion.slerp(this.focusRotation, 1 - settle);
+
+      const renderDt = Math.min(.064, Number.isFinite(this.lastFocusDraw) ? (now - this.lastFocusDraw) / 1000 : dt);
+      this.updateFov(shot.fov ?? 60, isInitialEntry ? renderDt : 0, !isInitialEntry);
+
+      // Combine automatic shot-boundary dissolve with manual cut dissolve
+      const manualAge = (now - this.focusCutAt) / 1000;
+      const manualFade = !motion && manualAge >= 0 && manualAge < 0.55 ? 0.58 * (1 - manualAge / 0.55) : 0;
+      if (this.focusVeil) {
+        this.focusVeil.style.opacity = String(Math.max(frame.fadeOpacity, manualFade).toFixed(3));
+      }
+
+      this.updateSound(camera.position.x, camera.position.z, true);
+      this.lastFocusDraw = now;
+      this.focusRenderedFrames++;
+      this.scene.updateValleyLife(this.time, renderDt, this, 0);
+      this.scene.render(this.time, renderDt, 0, 0);
+    }
+  }
+  unlockWorldSound(id, label, announce = true) {
+    const sounds = this.save.data.inventory.unlockedSounds;
+    if (sounds.includes(id)) return false;
+    sounds.push(id);
+    this.save.schedule();
+    if (announce) this.showDiscovery(`已录下${label}`, "采音已收入背包。");
+    this.onUnlockSound?.(id, label);
+    return true;
+  }
+  playConch(point, melody) {
+    const notes = validateConchMelody(melody), index = conchPoints.indexOf(point);
+    if (!notes || index < 0) return false;
+    this.stopConch();
+    this.conchPlayback = { point, index, notes, next: 0, nextAt: this.time, voices: [], atmosphere: this.scene.getAtmosphere().id };
+    this.syncMusic();
+    this.updateConch();
+    return true;
+  }
+  playConchTrack(point, trackId) {
+    const track = trackById[trackId], index = conchPoints.indexOf(point);
+    if (!track || index < 0) return false;
+    this.stopConch();
+    this.conchPlayback = { point, index, track, nextPulseAt: this.time, voices: [] };
+    this.music.play(track, { mode: "conch", loop: false, level: 0.72, restart: true });
+    this.showDiscovery(`留音螺 · ${track.title}`, `${track.subtitle} · 走远或按 Esc 可停下`);
+    this.updateConch();
+    return true;
+  }
+  stopConch() {
+    if (!this.conchPlayback) return;
+    for (const voice of this.conchPlayback.voices) if (this.audio.voices.has(voice)) this.audio.fadeNote(voice);
+    this.conchPlayback = null;
+    this.scene.clearConchEffects();
+    this.syncMusic();
+  }
+  updateConch() {
+    const playback = this.conchPlayback;
+    if (!playback) return;
+    const { point, notes, track } = playback;
+    if (track) {
+      if (Math.hypot(this.x - point.x, this.z - point.z) > 15) { this.stopConch(); return; }
+      if (this.time >= playback.nextPulseAt) {
+        this.scene.soundConches.note(playback.index, this.time);
+        this.scene.emitNote(64 + Math.floor(Math.random() * 12), this.time, point);
+        playback.nextPulseAt = this.time + 1.05;
+      }
+      return;
+    }
+    if (Math.hypot(this.x - point.x, this.z - point.z) > 8) { this.stopConch(); return; }
+    while (playback.next < notes.length && this.time >= playback.nextAt) {
+      const note = notes[playback.next++];
+      const midi = instrumentMidi(note.i, playback.atmosphere);
+      playback.voices.push(this.audio.playNote(midi, note.instrument, .38));
+      this.scene.soundConches.note(playback.index, this.time);
+      this.scene.emitNote(midi, this.time, point);
+      playback.nextAt += (notes[playback.next]?.dt ?? 3100) / 1000;
+    }
+    if (playback.next >= notes.length && this.time >= playback.nextAt) this.stopConch();
+  }
+  cycleAtmosphere() {
+    const state = this.scene.cycleAtmosphere();
+    this.showDiscovery("天色 · " + state.name, state.note);
+    this.onMoodChange?.(state);
+    this.syncMusic();
+    return state;
+  }
+  setAtmosphere(id, instant = false) {
+    const state = this.scene.setAtmosphere(id, instant);
+    this.wakeHud();
+    this.updateBearing();
+    if (!this.running) this.renderPreview();
+    this.onMoodChange?.(state);
+    this.syncMusic();
+    return state;
+  }
+  setAutoCycle(enabled) {
+    this.options.autoCycle = enabled;
+    this.scene.setAutoCycle(enabled);
+  }
+  setQuality(mode) {
+    this.options.quality = mode;
+    const quality = this.scene.setQuality(mode);
+    if (!this.running) this.renderPreview();
+    return quality;
+  }
+  renderPreview() {
+    this.scene.render(this.time, 0, 0);
+    this.soundAt = this.time;
+    this.updateSound();
+  }
+  updateFov(target, dt, instant = this.reduceMotion.matches) {
+    const camera = this.scene.camera;
+    const difference = target - camera.fov;
+    if (Math.abs(difference) > .02 || (instant && difference)) {
+      const next = camera.fov + difference * blend(6.5, dt);
+      camera.fov = instant || Math.abs(target - next) <= .02 ? target : next;
+      camera.updateProjectionMatrix();
+    }
+  }
+  capturePhoto() {
+    if (!this.running) return;
+    const recent = this.recentEntry && performance.now() - this.recentEntry.time <= 6000 ? this.recentEntry.id : null;
+    const { image, thumbnail, albumThumbnail } = this.scene.captureFrame(this.time, Boolean(recent));
+    if (recent) {
+      this.record(recent, 3);
+      if (thumbnail) Object.assign(this.save.data.codex[recent], { photoThumb: thumbnail, photoAt: Date.now() });
+      this.save.schedule();
+    }
+    this.audio.shutter();
+    this.showDiscovery("静景留影", "已为你定格此刻溪谷微光。");
+    questEvent(this, "turtle-2");
+    const flash = document.querySelector("#shutter-flash");
+    if (flash && !this.reduceMotion.matches) {
+      flash.classList.remove("active");
+      void flash.offsetWidth;
+      flash.classList.add("active");
+    }
+    this.options.onPhoto?.({ image, thumbnail: albumThumbnail, entryId: recent,
+      ...photoMetadata(this.name.textContent || "山林小径", this.activeSeason, this.scene.getAtmosphere().id) });
+  }
+  tick = (now, draw = true) => {
+    if (this.disposed || this.contextLost || document.hidden) {
+      this.frame = 0;
+      return;
+    }
+    if (!this.running) {
+      if (!this.started) {
+        this.frame = 0;
+        return;
+      }
+      const elapsed = Math.max(0, (now - this.last) / 1000 || 0);
+      const dt = Math.min(0.06, elapsed);
+      this.last = now;
+      this.time += dt;
+      this.scene.updateValleyLife(this.time, dt, this, 0);
+      if (draw) this.scene.render(this.time, dt, 0, elapsed * 1000);
+      if (!this.audioPaused) this.updateSound();
+      this.frame = requestAnimationFrame(this.tick);
+      return;
+    }
+    const elapsed = Math.max(0, (now - this.last) / 1000 || 0);
+    const dt = Math.min(0.06, elapsed);
+    this.last = now;
+    if (this.listening) this.listeningElapsed += elapsed;
+    this.time += dt;
+    if (this.cardPicker.active) {
+      this.scene.updateValleyLife(this.time, dt, this, 0);
+      if (draw) this.scene.render(this.time, dt, 0, elapsed * 1000);
+      this.updateSound();
+      this.frame = requestAnimationFrame(this.tick);
+      return;
+    }
+    if (this.companionFocus.session) {
+      this.updateCompanionFocus(now, dt, draw);
+      if (this.running) this.frame = requestAnimationFrame(this.tick);
+      return;
+    }
+    this.updateConch();
+    if (this.fishing.phase === "caught") {
+      this.updateFov(baseFov, dt);
+      this.bob *= Math.exp(-8 * dt);
+      this.sprintWind *= Math.exp(-4 * dt);
+      this.fishing.update(this.time);
+      this.scene.updateValleyLife(this.time, dt, this, 0);
+      if (draw) this.scene.render(this.time, dt, 0, elapsed * 1000);
+      this.updateSound();
+      this.updateHud(dt);
+      this.frame = requestAnimationFrame(this.tick);
+      return;
+    }
+    if (!this.stickSprint && this.stickFullAt !== null && this.time - this.stickFullAt >= .18) {
+      this.stickSprint = true;
+      this.syncSprintButton();
+    }
+    const k = this.keys;
+    let strafe =
+        Number(k.has("KeyD") || k.has("ArrowRight")) -
+        Number(k.has("KeyA") || k.has("ArrowLeft")) +
+        this.joy.x,
+      forward =
+        Number(k.has("KeyW") || k.has("ArrowUp")) -
+        Number(k.has("KeyS") || k.has("ArrowDown")) -
+        this.joy.y;
+    const length = Math.hypot(strafe, forward),
+      fast = this.sprinting || this.stickSprint || k.has("ShiftLeft") || k.has("ShiftRight"),
+      target = (fast ? 5.4 : 3.9) * Math.min(1, length),
+      before = this.speed;
+    // Ease into movement and sprint, but stop as soon as the controls are released.
+    this.speed = target ? target + (before - target) * Math.exp(-22 * dt) : 0;
+    const distance = target ? target * dt + (before - this.speed) / 22 : 0;
+    const spd = length ? distance / length : 0,
+      dx = (Math.cos(this.yaw) * strafe - Math.sin(this.yaw) * forward) * spd,
+      dz = (-Math.sin(this.yaw) * strafe - Math.cos(this.yaw) * forward) * spd;
+    let groundSpeed = 0;
+    if (dx || dz) {
+      this.social?.stand();
+      this.sitting = false;
+      this.setListening(false);
+      const x = this.x,
+        z = this.z;
+      const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.12));
+      for (let i = 0; i < steps; i++) this.moveStep(dx / steps, dz / steps);
+      if (this.grounded) {
+        const moved = Math.hypot(this.x - x, this.z - z);
+        const stepLength = fast ? 2.1 : 2.24;
+        this.stepDist += moved;
+        this.walkCycle = (this.walkCycle + moved / stepLength) % 2;
+        groundSpeed = dt > 0 ? moved / dt : 0;
+        if (moved > 0 && this.stepDist >= stepLength) {
+          this.footstep(fast);
+          this.stepDist -= stepLength;
+        }
+      }
+    }
+    if (!this.grounded) {
+      this.verticalSpeed -= 14 * dt;
+      this.feetY += this.verticalSpeed * dt;
+      const floor = this.walkHeight(this.x, this.z);
+      if (this.feetY <= floor) {
+        const impact = Math.min(1, Math.abs(this.verticalSpeed) / 7.5);
+        this.feetY = floor;
+        this.verticalSpeed = 0;
+        this.grounded = true;
+        if (!this.reduceMotion.matches) this.landingDip = Math.max(this.landingDip, 0.065 * impact);
+        this.jumpButton.setAttribute("aria-pressed", "false");
+        this.stepDist = 0;
+        this.footstep();
+      }
+    }
+    const comfort = this.reduceMotion.matches;
+    const sprintMoving = fast && groundSpeed > 4.2;
+    let targetFov = baseFov;
+    const restingQuiet = this.sitting && !this.gesture && !this.instrument.active;
+    const restDrift = restingQuiet
+      ? restCameraDrift(Math.max(0, this.time - this.lastLookAt - 2.6), comfort)
+      : { yaw: 0, pitch: 0, fovDelta: 0 };
+    if (!comfort) {
+      if (sprintMoving) {
+        targetFov = 71.5;
+      } else {
+        const zone = corridorZone(this.x, this.z);
+        if (zone === "bamboo") targetFov -= 2.5;
+        if (zone === "gorge") targetFov -= 4;
+        targetFov += restDrift.fovDelta;
+      }
+    }
+    const restRate = restingQuiet ? 2.2 : 5.5;
+    this.restYaw += (restDrift.yaw - this.restYaw) * blend(restRate, dt);
+    this.restPitch += (restDrift.pitch - this.restPitch) * blend(restRate, dt);
+    this.updateFov(targetFov, dt);
+    const bobTarget = this.grounded && !this.sitting && !this.instrument.active
+      ? .018 * Math.min(1, groundSpeed / 3.9) * Math.sin(this.walkCycle * Math.PI) : 0;
+    this.bob = comfort ? 0 : this.bob + (bobTarget - this.bob) * blend(12, dt);
+    this.landingDip = comfort ? 0 : this.landingDip * Math.exp(-13 * dt);
+    this.sprintWind += ((sprintMoving ? .18 : 0) - this.sprintWind) * blend(4, dt);
+    const eyeHeight = this.sitting || this.instrument.active ? 0.93 : this.listening && !comfort ? 1.54 : 1.65;
+    const leanTarget = this.listening && !comfort ? 0.19 : 0;
+    const settle = 1 - Math.exp(-4 * dt);
+    if (this.grounded) this.feetY = this.walkHeight(this.x,this.z);
+    this.updateSecretRealm();
+    this.scene.updateValleyLife(this.time, dt, this, groundSpeed);
+    const afterPose = this.updateGesture(dt, length > .01, eyeHeight);
+    this.lean += (leanTarget - this.lean) * settle;
+    this.pose(dt);
+    afterPose?.();
+    this.positionResidentNote();
+    const spot = this.fishing.spot;
+    if (spot && (!this.grounded || Math.hypot(this.x - spot.x, this.z - spot.z) >= spot.radius)) this.fishing.cancel(this.time);
+    this.fishing.update(this.time);
+    guideFirefly(this, dt);
+    const [chimeX, chimeZ] = campPoints.hanging;
+    if (this.save.data.weather.current === "wind" && this.save.data.camp.hanging !== "none" &&
+        Math.hypot(this.x - chimeX, this.z - chimeZ) < 8 && this.time >= (this.nextCampChime ?? 6)) {
+      this.audio.touch("chime");
+      this.nextCampChime = this.time + 12 + Math.random() * 12;
+    }
+    const instrument = this.instrument;
+    this.scene.setMusicAttraction(instrument.active && this.time - instrument.firstNoteAt >= 4 &&
+      (instrument.voices.size > 0 || this.time - instrument.lastNoteAt <= 1.4));
+    if (this.sitting && this.time - this.ridgeSeatAt >= 6) questEvent(this, "fox-3");
+    if (this.listening && this.listeningElapsed >= 8) {
+      if (this.listeningSpot === "lake" && Math.hypot(this.x - lakePavilion.x, this.z - lakePavilion.z) < lakePavilion.radius) {
+        this.unlockWorldSound("moon-lake-wind", "月湖芦风");
+      } else if (this.listeningSpot === "bridge") this.unlockWorldSound("bridge-creek", "溪谷桥下水声");
+    }
+    if (this.activeSeason !== resolveSeason(this.save.data.season)) this.setSeason(this.save.data.season);
+    if (draw) this.scene.render(this.time, dt, groundSpeed, elapsed * 1000);
+    this.updateSound();
+    this.updateHud(dt);
+    if (this.time > this.hintUntil && this.hint.textContent) this.hint.textContent = "";
+    this.frame = requestAnimationFrame(this.tick);
+  };
+  resume(lock = true, onStart) {
+    if (this.running) return;
+    this.audioPaused = false;
+    this.clearFocus();
+    this.clear();
+    this.audio.start();
+    this.audio.setAcousticZone(this.acousticZone);
+    this.scene.updateValleyLife(this.time, 0, this, 0);
+    this.wakeHud();
+    this.scene.resize();
+    this.running = true;
+    this.goalHud?.update(true);
+    this.updateNavigation(false);
+    this.last = performance.now();
+    this.soundAt = this.time;
+    this.updateSound();
+    const firstResume = !this.started;
+    if (firstResume) {
+      import("./goals.js").then(({ GoalHud }) => {
+        if (this.disposed) return;
+        this.goalHud = new GoalHud(this);
+        this.goalHud.update(true);
+      }).catch(error => console.warn("Valley goal HUD unavailable", error));
+      this.hint.textContent = document.body.classList.contains("touch")
+        ? "左摇杆移动 · 右侧环顾 · 靠近物件可互动"
+        : "WASD 移动 · G 目标指路 · M 地图 · Esc 暂停";
+      this.hintUntil = this.time + 6;
+      this.started = true;
+    }
+    if (lock) this.captureCursor();
+    else this.updateCursor();
+    this.syncMusic();
+    if (firstResume) {
+      onStart?.();
+      this.scene.render(this.time, 0, 0);
+      this.scene.scheduleDeferred();
+    }
+    cancelAnimationFrame(this.frame);
+    this.frame = requestAnimationFrame(this.tick);
+  }
+  pause(persist = true, keepAudio = false) {
+    this.social?.closeInput();
+    this.audioPaused = !keepAudio;
+    this.closeCardStand(true);
+    this.endFocus();
+    this.stopConch();
+    if (persist && this.running) this.savePosition(true);
+    else if (persist) this.save.flush();
+    this.instrument.setActive(false);
+    this.scene.hideHeldInstrument();
+    this.endGesture();
+    this.running = false;
+    this.updateNavigation(false);
+    this.sprintWind = 0;
+    if (this.fishing.phase === "caught") this.fishing.cancel(this.time);
+    this.scene.clearObservation();
+    this.completedFocusUntil = 0;
+    this.updateFocus(null);
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.clear();
+    this.updateCursor();
+    if (!keepAudio) {
+      this.audio.pause();
+      this.music.fadeOutAll();
+    } else {
+      this.syncMusic();
+    }
+    if (document.pointerLockElement === this.scene.renderer.domElement) {
+      this.unlockExpected = true;
+      document.exitPointerLock();
+    }
+    if (this.started && !this.disposed && !this.contextLost && !document.hidden) {
+      this.last = performance.now();
+      this.frame = requestAnimationFrame(this.tick);
+    }
+  }
+  dispose() {
+    this.disposed = true;
+    this.pause();
+    this.fishing.cancel(this.time);
+    this.setListening(false);
+    this.controller.abort();
+    this.music.dispose();
+    this.audio.stop();
+    this.scene.dispose();
+    if (window.__VALLEY_DEBUG__) delete window.__VALLEY_DEBUG__;
+  }
+}
