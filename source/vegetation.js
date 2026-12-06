@@ -1,5 +1,7 @@
 import { Vector3 } from "three";
 import { freezeLocalTransform } from "./static-meshes.js";
+import { applyGenshinFoliageTranslucency } from "./genshin-visual-enhancers.js";
+import { applyGenshinGpuFoliage } from "./genshin-gpu-foliage.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { bridgeDeck, clamp, onFishingDeck, paths, southStart, tarotStandClearance, trailMoments } from "./terrain.js";
 import { gardenClearance, gardenSightClearance } from "./garden-artistry.js";
@@ -292,18 +294,23 @@ export function addVegetation(
     material.customProgramCacheKey = () => "valley-meadow-fine-v2-" + strength + "-" + maxDist + "-" + fadeSpan;
     return material;
   }
-  const closeGrassMat = meadowFlutter(new T.MeshLambertMaterial({
+  const genshinPlayerPos = { value: new T.Vector3() };
+  const genshinSun = {
+    uSunDir: atmosphereUniforms?.uSunDirection ?? { value: new T.Vector3(0.45, 0.72, 0.52).normalize() },
+    uSunColor: atmosphereUniforms?.uSunTint ?? { value: new T.Color(0xfff0cc) },
+  };
+  const closeGrassMat = applyGenshinFoliageTranslucency(meadowFlutter(new T.MeshLambertMaterial({
     vertexColors: true, side: T.DoubleSide, emissive: 0x4c783c, emissiveIntensity: 0.30,
-  }), 0.42, closeMeadowDistance, 6);
-  const midGrassMat = meadowFlutter(new T.MeshLambertMaterial({
+  }), 0.42, closeMeadowDistance, 6), genshinSun);
+  const midGrassMat = applyGenshinFoliageTranslucency(meadowFlutter(new T.MeshLambertMaterial({
     vertexColors: true, side: T.DoubleSide, emissive: 0x4e7a3e, emissiveIntensity: 0.29,
-  }), 0.38, midMeadowDistance, 11);
-  const farGrassMat = meadowFlutter(new T.MeshLambertMaterial({
+  }), 0.38, midMeadowDistance, 11), genshinSun);
+  const farGrassMat = applyGenshinFoliageTranslucency(meadowFlutter(new T.MeshLambertMaterial({
     vertexColors: true, side: T.DoubleSide, emissive: 0x527c42, emissiveIntensity: 0.28,
-  }), 0.32, farMeadowDistance, 18);
-  const lushDaisyMat = meadowFlutter(new T.MeshLambertMaterial({
+  }), 0.32, farMeadowDistance, 18), genshinSun);
+  const lushDaisyMat = applyGenshinFoliageTranslucency(meadowFlutter(new T.MeshLambertMaterial({
     vertexColors: true, side: T.DoubleSide, emissive: 0x62704a, emissiveIntensity: 0.24,
-  }), 0.30, midMeadowDistance, 10);
+  }), 0.30, midMeadowDistance, 10), genshinSun);
   batch("lushCloseA", fineGrassGeometry(T, rng(31047), 64, "close"), closeGrassMat, closeMeadowTiles);
   batch("lushCloseB", fineGrassGeometry(T, rng(77419), 64, "close"), closeGrassMat, closeMeadowTiles);
   batch("lushMidA", fineGrassGeometry(T, rng(81023), 44, "mid"), midGrassMat, midMeadowTiles);
@@ -1048,9 +1055,15 @@ export function addVegetation(
     }
   }
   const reeds = meadowGeometry(T, rng(31791));
-  batch("reeds", reeds, flutter(new T.MeshLambertMaterial({
-    side: T.DoubleSide, vertexColors: true, emissive: 0x51422a, emissiveIntensity: 0.20,
-  }), 0.32, false, false, true), groundTiles);
+  batch("reeds", reeds, applyGenshinGpuFoliage(
+    applyGenshinFoliageTranslucency(
+      flutter(new T.MeshLambertMaterial({
+        side: T.DoubleSide, vertexColors: true, emissive: 0x51422a, emissiveIntensity: 0.20,
+      }), 0.32, false, false, true),
+      genshinSun,
+    ),
+    { uTime: time, uPlayerPos: genshinPlayerPos, uWindStrength: { value: 0.16 }, uFadeStart: { value: 48.0 }, uFadeEnd: { value: 78.0 } },
+  ), groundTiles);
   const accents = rng(89112);
   for (let i = 0; i < (mobile ? 135 : 248); i++) {
     const z = -39 + accents() * 107;
@@ -1324,6 +1337,7 @@ export function addVegetation(
       previousTime = t;
       time.value = still ? 0 : t;
       windStrength.value = still ? 1 : wind;
+      genshinPlayerPos.value.copy(cameraPosition);
       if (!still && speed > .08) {
         footfall.value.x = cameraPosition.x;
         footfall.value.y = cameraPosition.z;

@@ -8,6 +8,7 @@
  */
 
 import * as T from "three";
+import { applyGenshinCharacterRim } from "./genshin-camera-and-drs.js";
 import {
   createLinenNormalMap,
   EyeBlinkController,
@@ -64,16 +65,19 @@ export function createTravelerAvatarV2({
     uRimTint: { value: new T.Color(pal.rim) },
   };
 
-  const travelerMat = applyTravelerV2Shader(
-    new T.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.84,
-      metalness: 0.04,
-      normalMap: getLinenNormal(),
-      normalScale: new T.Vector2(0.55, 0.55),
-      vertexColors: true,
-    }),
-    sharedUniforms,
+  const travelerMat = applyGenshinCharacterRim(
+    applyTravelerV2Shader(
+      new T.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.84,
+        metalness: 0.04,
+        normalMap: getLinenNormal(),
+        normalScale: new T.Vector2(0.55, 0.55),
+        vertexColors: true,
+      }),
+      sharedUniforms,
+    ),
+    { uRimColor: { value: new T.Color(pal.rim) }, uRimStrength: { value: 0.28 }, uRimPower: { value: 3.2 } },
   );
   travelerMat.userData.travelerUniforms = sharedUniforms;
 

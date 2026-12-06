@@ -867,7 +867,9 @@ export function createSurfaceKit(
         fog: true,
         defines: {
           WATER_LAMPS: lamps.length,
-          ...(mirror && { VALLEY_SCENE_REFLECTION: 1 }),
+          ...(mirror?.isCubeReflection
+            ? { VALLEY_CUBE_REFLECTION: 1 }
+            : mirror ? { VALLEY_SCENE_REFLECTION: 1 } : {}),
         },
         uniforms: {
           ...T.UniformsUtils.clone(T.UniformsLib.fog),
@@ -894,8 +896,9 @@ export function createSurfaceKit(
           uShaderDetail: atmosphereUniforms?.uShaderDetail ?? { value: 1.0 },
           uLampScale: atmosphereUniforms?.uLampScale ?? { value: 1.0 },
           ...(mirror && {
-            mirrorMap: { value: mirror.texture },
-            mirrorMatrix: { value: mirror.matrix },
+            ...(mirror.isCubeReflection
+              ? { mirrorCube: { value: mirror.envTexture } }
+              : { mirrorMap: { value: mirror.texture }, mirrorMatrix: { value: mirror.matrix } }),
             mirrorReady: mirror.ready,
           }),
         },
@@ -939,6 +942,10 @@ export function createSurfaceKit(
         varying float vDepth;
         varying vec2 vSection;
         varying vec3 vWorld;
+        #ifdef VALLEY_CUBE_REFLECTION
+          uniform samplerCube mirrorCube;
+          uniform float mirrorReady;
+        #endif
         #ifdef VALLEY_SCENE_REFLECTION
           uniform sampler2D mirrorMap;
           uniform mat4 mirrorMatrix;
@@ -1051,8 +1058,34 @@ export function createSurfaceKit(
             * smoothstep(0.24, 0.78, drift) * (1.0 - 0.65 * uStarStrength);
 
           vec3 reflected = reflect(-view, normal);
+          // Procedural 3-layer raindrop ripples across the entire lake & creek (0 extra draw calls)
+          if (uRainStrength > 0.02) {
+            vec2 ruv = vWorld.xz * 0.42;
+            vec2 rPerturb = vec2(0.0);
+            for (int r = 0; r < 3; r++) {
+              float rf = float(r);
+              vec2 cell = floor(ruv + rf * 3.7);
+              vec2 f = fract(ruv + rf * 3.7) - 0.5;
+              float h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+              float age = fract(clock * (0.95 + h * 0.35) + h + rf * 0.33);
+              float d = length(f);
+              float ring = sin((d - age * 0.48) * 38.0) * exp(-d * 9.0) * (1.0 - age) * smoothstep(0.0, 0.08, age);
+              rPerturb += normalize(f + vec2(0.0001)) * ring;
+            }
+            normal = normalize(normal + vec3(rPerturb.x, 0.0, rPerturb.y) * uRainStrength * 0.22);
+            reflected = reflect(-view, normal);
+          }
           vec3 reflection = skyRadiance(reflected) * vec3(0.86, 0.93, 0.95);
           float sunVisibility = 1.0;
+          #ifdef VALLEY_CUBE_REFLECTION
+            if (mirrorReady > 0.0) {
+              vec3 cubeCol = textureCube(mirrorCube, vec3(reflected.x, max(0.02, reflected.y), reflected.z)).rgb;
+              float cubeLum = dot(cubeCol, vec3(0.2126, 0.7152, 0.0722));
+              cubeCol = max(vec3(0.0), mix(vec3(cubeLum), cubeCol, 1.06));
+              reflection = mix(reflection, cubeCol * vec3(0.88, 0.94, 0.96), 0.72 * mirrorReady);
+              sunVisibility = mix(1.0, smoothstep(0.02, 0.45, cubeLum), 0.65 * mirrorReady);
+            }
+          #endif
           #ifdef VALLEY_SCENE_REFLECTION
             if (mirrorReady > 0.0 && vMirror.w > 0.001) {
               // Project a point along the bent ray in the mirror camera. This keeps a

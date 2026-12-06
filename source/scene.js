@@ -15,6 +15,10 @@ import { ZoneStreamer } from "./zone-streamer.js";
 import { createZoneProxies } from "./zone-proxies.js";
 import { DynamicResolutionController } from "./drs.js";
 import { InstancedFrustumCompactor } from "./perf-level3-instancing.js";
+import { StaticShadowAmortizer, prewarmValleyPipelines } from "./genshin-post-pipeline.js";
+import { GenshinDrsGovernor } from "./genshin-camera-and-drs.js";
+import { OpenWorldChunkStreamer, applyChunkTierToSceneNode, createCrossCardTreeImpostor } from "./genshin-world-streaming.js";
+import { applyGenshinRainWetness } from "./genshin-visual-enhancers.js";
 import { addLanternBottle } from "./lantern-bottle.js";
 import { addResidents } from "./residents.js";
 import { addSecretRealms } from "./secret-realms.js";
@@ -357,6 +361,11 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   tracked.add(terrain);
   return land;
   }
+  const rainWetUniforms = { uRainIntensity: atmosphere.uniforms.uRainStrength };
+  applyGenshinRainWetness(surfaces.rockMaterial, rainWetUniforms);
+  applyGenshinRainWetness(surfaces.woodMaterial, rainWetUniforms);
+  applyGenshinRainWetness(surfaces.barkMaterial, rainWetUniforms);
+  applyGenshinRainWetness(surfaces.groundMaterial, rainWetUniforms);
   addLand(-flank * step, flank * 2, scene);
   addLand(flank * step, southRows, scene);
 
@@ -887,7 +896,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
       if (!next) return;
       shaderWarmQueue.delete(next);
       const task = next === scene
-        ? renderer.compileAsync(scene, camera)
+        ? prewarmValleyPipelines(renderer, scene, camera)
         : renderer.compileAsync(next, camera, scene);
       Promise.resolve(task).catch(() => {}).finally(() => {
         if (!disposed && shaderWarmQueue.size) warmShaders(shaderWarmQueue.values().next().value);
@@ -1683,17 +1692,54 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     grade.setSunScreen(sunNdc.x * 0.5 + 0.5, sunNdc.y * 0.5 + 0.5, scatter);
   }
 
+  const shadowAmortizer = new StaticShadowAmortizer({ sunDeltaThresholdRad: 0.012, camMoveThresholdM: 12.0, minIntervalMs: 320 });
+  const drsGovernor = new GenshinDrsGovernor({ targetFps: 58, minScale: 0.72, maxScale: 1.0 });
+  const openWorldStreamer = new OpenWorldChunkStreamer({ nearRadius: 68, midRadius: 140, farRadius: 260, maxTransitionsPerFrame: 3 });
+  const farGroves = [
+    { id: "grove-nw", cx: -88, cz: -72, color: 0x3b5848 },
+    { id: "grove-ne", cx: 88, cz: -64, color: 0x3f5e4c },
+    { id: "grove-sw", cx: -86, cz: 78, color: 0x385446 },
+    { id: "grove-se", cx: 84, cz: 86, color: 0x3d5b49 },
+  ];
+  const chunkNodeMap = new Map();
+  for (const g of farGroves) {
+    const impostor = createCrossCardTreeImpostor({ width: 5.5, height: 8.6, color: g.color });
+    impostor.position.set(g.cx, landscapeHeight(g.cx, g.cz), g.cz);
+    impostor.visible = false;
+    scene.add(impostor);
+    tracked.add(impostor.geometry);
+    tracked.add(impostor.material);
+    chunkNodeMap.set(g.id, { userData: { impostorMesh: impostor }, visible: true, traverse() {} });
+    openWorldStreamer.registerChunk(g.id, g.cx, g.cz);
+  }
+
   const shadowCenter = new T.Vector3(Infinity, 0, 0);
   const shadowRight = new T.Vector3(), shadowUp = new T.Vector3();
   const worldUp = new T.Vector3(0, 1, 0);
   function followShadow(t) {
     if (!sun.castShadow) return;
-    tightShadow.update(camera.position, atmosphere.uniforms.uSunDirection.value, renderer);
+    const sunDir = atmosphere.uniforms.uSunDirection.value;
+    const sunAngleRad = Math.atan2(sunDir.y, sunDir.x);
+    const shouldBake = shadowAmortizer.applyToRenderer(renderer, {
+      sunAngleRad,
+      camPos: camera.position,
+      nowMs: performance.now(),
+    });
+    if (shouldBake) tightShadow.update(camera.position, sunDir, renderer);
   }
 
   function render(t, dt, speed = 0, frameMs = dt * 1000) {
     socialWorld?.update(t, dt, speed, captureInProgress);
     if (resolution.update(frameMs, qualityMode === "auto", targetDpr)) resizeResolution(resolution.pixelRatio(targetDpr));
+    if (qualityMode === "auto" && frameMs > 0 && frameMs < 200) {
+      const drsRes = drsGovernor.update(frameMs);
+      if (drsRes.changed) grade.setQualityScale(drsRes.scale);
+    }
+    const streamChanges = openWorldStreamer.update(camera.position.x, camera.position.z);
+    for (const ch of streamChanges) {
+      const node = chunkNodeMap.get(ch.id);
+      if (node) applyChunkTierToSceneNode(node, ch.tier);
+    }
     if (deferredEnabled && dt > 0) {
       const loaded = streamer.update(camera.position.x, camera.position.z);
       if (!loaded && deferred.length) mountDeferredSlice();
@@ -1797,7 +1843,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     if (mainWorldGroup.visible) {
       camera.updateMatrixWorld();
       for (const compactor of frustumCompactors) compactor.update(camera);
-      mirror?.update(scene, camera, water, t);
+      mirror?.update(scene, camera, water, t, atmosphere.uniforms.uRainStrength.value);
       grade.render();
     } else {
       // Preserve parentage for streamed nodes while masking the valley render.
