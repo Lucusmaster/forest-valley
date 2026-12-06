@@ -137,7 +137,7 @@ export const sites = [
     description: "从木桥西端沿溪向北走。竹竿搭在临水的木架上，浮漂沉下时就能提竿。",
     note: "芦苇间藏着一座小木台，竹竿正对着上游静水。",
   },
-  { id: "camp", name: "林间营地", x: -27.2, z: 28.8, radius: 5.2, icon: "tree", description: "林间空地东侧有手作木桩台和篝火。", note: "可以拾些溪谷材料，慢慢布置营地。" },
+  { id: "camp", name: "林间营地", x: -27.5, z: 31.0, radius: 7.2, icon: "tree", description: "林间空地东侧有手作木桩台和篝火。", note: "可以拾些溪谷材料，慢慢布置营地。" },
   { id: "moon-lake", name: "芦花月湖", x: westLanding[0], z: westLanding[1], radius: 8, icon: "water",
     description: "溪水在芦花之间铺开。沿木栏过湖，可在小亭停下来观鸟。",
     note: "风走过芦花，湖面还留着一片静。" },

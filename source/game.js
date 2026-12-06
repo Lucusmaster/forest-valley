@@ -54,7 +54,7 @@ const noColliders = [];
 const blend = (rate, dt) => 1 - Math.exp(-rate * dt);
 const baseFov = 68;
 const focusShots = {
-  campfire: [-30.1, 29.8, 1.12, ...campPoints.fire, .76],
+  campfire: [-31.4, 32.4, 1.15, ...campPoints.fire, .76],
   lakeside: [lakePavilion.x - 1.76, lakePavilion.z + .9, 1.27, riverX(90), 88.4, .38],
 };
 const moves = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
