@@ -1,23 +1,42 @@
 /**
- * source/secret-realm-level.js (v2 Polished)
- * Complete box-garden Secret Realm ("沉星镜渊") assembler & zero-reload portal switcher.
- * - Supports optional loaded Blender hero GLB models with procedural fallbacks
- * - Adds 48 instanced glowing crystal clusters + 500 reverse-gravity climax droplets
- * - Adds unified E-key proximity interact() for sluice steles, light mirrors, sunken core & star core
- * - Adds sampleFloorY(x, z) for moving rafts, dissolved mist platforms & rising spiral climax stairs
- * - Adds East Tidal Surge safe alcoves and 3D sonar wall contour scanning
+ * source/secret-realm-level.js (v4 Master Scene, Backdrop & Architecture Upgrade)
+ * Combines:
+ * - Starry Zenith & Bioluminescent Rock Strata Cavern Backdrop Dome
+ * - 4 Towering Perimeter Cave Waterfalls + Rising Base Mist Clouds
+ * - 300 Drifting Bioluminescent Spore Motes
+ * - Fluted Hero Central Star Temple + Twin Armillary Core
+ * - 4 Monumental Ruined Stone Archways + Stepped Rune Causeways
+ * - 36 Grounded 5-Spire Crystal Clusters (zero floating triangles!)
+ * - Full Non-Overlapping HUD + Dramatic Multi-Layer Tidal Surge + Safe Alcove Arches
  */
 
 import * as T from "three";
-import { SecretRealmStateStore, WATER_LEVEL_Y } from "./secret-realm-state.js";
+import { SecretRealmStateStore, WATER_LEVEL_Y, SURGE_CONFIG } from "./secret-realm-state.js";
+import { createSecretRealmHud } from "./secret-realm-hud.js";
+import { createTempleStonePbrSet } from "./secret-realm-textures.js";
 import {
+  buildCrystalClusterGeometry,
+  buildAncientArchway,
+  buildRuneCauseway,
+  buildHeroCentralTower,
+  buildPerimeterCascades,
+  createStarFishSchool,
+  createDriftingLakeMist,
+  buildUpperRuinedViaducts,
+  buildCelestialAstrolabe,
+  createUpdraftVortex,
+  createInteractionMarker,
+} from "./secret-realm-architecture.js";
+import {
+  createCavernBackdropMaterial,
+  createCavernSporesMaterial,
   createWaterCurtainMaterial,
   createGodRayMaterial,
   applyLanternDissolveShader,
   createWindRibbonMaterial,
   createSonarPulseMaterial,
   applySonarScanShader,
-  createTidalSurgeMaterial,
+  createTidalSurgeEnsemble,
   createEnergyConduitMaterial,
   createAbyssLakeMaterial,
   createClimaxDropletsMaterial,
@@ -41,15 +60,15 @@ export const REALM_ANCHORS = {
 };
 
 const EAST_SAFE_ALCOVES = [
-  { center: new T.Vector3(28, -3.5, 6.2), radius: 2.4 },
-  { center: new T.Vector3(36, -3.5, -6.2), radius: 2.4 },
-  { center: new T.Vector3(44, -3.5, 5.8), radius: 2.4 },
+  { center: new T.Vector3(28, -3.5, 6.2), radius: 2.6 },
+  { center: new T.Vector3(36, -3.5, -6.2), radius: 2.6 },
+  { center: new T.Vector3(44, -3.5, 5.8), radius: 2.6 },
 ];
 
 export function createSecretRealmSystem({
   scene,
   mainWorldGroup,
-  models = null, // Optional map of preloaded GLB roots from model-kit.js
+  models = null,
   onRealmToggle = null,
   onNetworkEvent = null,
   onClimaxReward = null,
@@ -60,41 +79,24 @@ export function createSecretRealmSystem({
   realmGroup.visible = false;
   scene.add(realmGroup);
 
+  const hud = createSecretRealmHud();
+
   let active = false;
-  const modelMounts = [];
-  function hero(key, mesh, y = 0) {
-    modelMounts.push({ key: "realm_" + key, mesh, y });
-    return mesh;
-  }
-  function setModels(scenes) {
-    for (const mount of modelMounts) {
-      const root = scenes?.[mount.key];
-      if (!root || mount.loaded) continue;
-      mount.loaded = true;
-      const model = root.clone(true);
-      model.traverse(part => {
-        if (part.isMesh) {
-          part.geometry = part.geometry.clone();
-          part.material = Array.isArray(part.material) ? part.material.map(m => m.clone()) : part.material.clone();
-        }
-      });
-      model.position.y += mount.y;
-      mount.mesh.material = mount.mesh.material.clone();
-      mount.mesh.material.visible = false;
-      mount.mesh.add(model);
-    }
-  }
   let climaxTime = -1;
   let carryingEastCore = false;
   let sunkenReverseSwitchHit = false;
   let beamHitsStarChamber = false;
   const activePulses = [];
 
-  // Shared 3D sonar scan uniforms injected into cavern architecture
   const sonarScanUniforms = {
     uSonarOrigin: { value: new T.Vector3() },
     uSonarRadius: { value: 0 },
     uSonarStrength: { value: 0 },
+  };
+
+  const notify = (msg) => {
+    hud.showToast(msg);
+    onStatusHint?.(msg);
   };
 
   const store = new SecretRealmStateStore({
@@ -102,135 +104,208 @@ export function createSecretRealmSystem({
       if (eventType === "water") {
         waterCtrl.setTargetLevel(state.waterLevel);
         syncSluiceSteles();
-        refreshLightBeams(detail.fromRemote);
+        refreshLightBeams();
         if (!detail.fromRemote) onNetworkEvent?.("realm-water", { level: state.waterLevel });
       } else if (eventType === "mirror") {
         syncMirrorMeshes();
-        refreshLightBeams(detail.fromRemote);
-        if (!detail.fromRemote) {
-          onNetworkEvent?.("realm-mirror", { mirrorId: detail.mirrorId, angle: detail.angle });
-        }
+        refreshLightBeams();
+        if (!detail.fromRemote) onNetworkEvent?.("realm-mirror", { mirrorId: detail.mirrorId, angle: detail.angle });
       } else if (eventType === "brazier") {
         syncBrazierLights();
         if (!detail.fromRemote) onNetworkEvent?.("realm-brazier", { brazierId: detail.brazierId });
       } else if (eventType === "seal") {
-        if (detail.seal === "eastTide") { eastCoreMesh.visible = false; carryingEastCore = false; }
+        syncZoneBeacons();
         if (!detail.fromRemote) onNetworkEvent?.("realm-seal", { seal: detail.seal });
-        if (detail.allUnlocked && climaxTime < 0 && !state.climaxCompleted) {
-          climaxTime = 0;
-        }
+        if (detail.allUnlocked && climaxTime < 0 && !state.climaxCompleted) climaxTime = 0;
       } else if (eventType === "star-chamber") {
-        syncStarChamber();
+        starChamberDoor.visible = false;
         if (!detail.fromRemote) onNetworkEvent?.("realm-star-chamber", {});
       } else if (eventType === "remote-snapshot") {
         waterCtrl.setTargetLevel(state.waterLevel);
         syncSluiceSteles();
         syncMirrorMeshes();
         syncBrazierLights();
-        eastCoreMesh.visible = !carryingEastCore && !state.sealsUnlocked.eastTide;
-        syncStarChamber();
-        if (store.areAllSealsUnlocked() && climaxTime < 0 && !state.climaxCompleted) climaxTime = 0;
-        refreshLightBeams(true);
+        syncZoneBeacons();
+        refreshLightBeams();
       }
     },
   });
 
-  // --- Shared Realm Materials (with 3D Sonar Contour Scan) ---
+  // --- 0. Rich 3-Tier Cavern Lighting Rig ---
+  realmGroup.add(new T.HemisphereLight(0x5cc4e8, 0x1a3848, 1.55));
+  const skylightDir = new T.DirectionalLight(0xe4f6ff, 1.45);
+  skylightDir.position.set(14, 38, 18);
+  realmGroup.add(skylightDir);
+  const towerGlowLight = new T.PointLight(0x38d9f5, 2.8, 52);
+  towerGlowLight.position.set(0, 10.5, 0);
+  realmGroup.add(towerGlowLight);
+
+  // --- Materials ---
+  const stonePbr = createTempleStonePbrSet(512);
   const wetStoneMat = applySonarScanShader(
-    new T.MeshStandardMaterial({ color: 0x162b36, roughness: 0.86, metalness: 0.06 }),
+    new T.MeshStandardMaterial({
+      color: 0xffffff,
+      map: stonePbr.map,
+      normalMap: stonePbr.normalMap,
+      normalScale: new T.Vector2(0.85, 0.85),
+      roughnessMap: stonePbr.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.08,
+    }),
     sonarScanUniforms,
   );
-  const mirrorMetalMat = new T.MeshStandardMaterial({ color: 0xbfe9ff, roughness: 0.08, metalness: 0.92 });
+  const vineMat = new T.MeshStandardMaterial({
+    color: 0x3ad4c8,
+    emissive: new T.Color(0x1da8b8),
+    emissiveIntensity: 0.85,
+    transparent: true,
+    opacity: 0.72,
+    side: T.DoubleSide,
+  });
+  const bronzeMat = new T.MeshStandardMaterial({ color: 0xc2985d, roughness: 0.32, metalness: 0.80 });
+  const mirrorMetalMat = new T.MeshStandardMaterial({ color: 0xd0f4ff, roughness: 0.07, metalness: 0.94 });
   const glowCyanMat = new T.MeshStandardMaterial({
-    color: 0x38d9f5,
-    emissive: new T.Color(0x38d9f5),
-    emissiveIntensity: 1.65,
-    roughness: 0.2,
+    color: 0x4ae2ff, emissive: new T.Color(0x38d9f5), emissiveIntensity: 1.55, roughness: 0.2,
   });
   const glowGoldMat = new T.MeshStandardMaterial({
-    color: 0xffd166,
-    emissive: new T.Color(0xffb35c),
-    emissiveIntensity: 1.75,
-    roughness: 0.25,
+    color: 0xffd573, emissive: new T.Color(0xffb35c), emissiveIntensity: 1.65, roughness: 0.22,
   });
 
-  const platforms = [];
-  function platform(x, y, z, width, depth, starChamber = false) {
-    const mesh = new T.Mesh(new T.BoxGeometry(width, .7, depth), wetStoneMat);
-    mesh.position.set(x, y - .35, z);
-    realmGroup.add(mesh);
-    platforms.push({ x, y, z, width, depth, mesh, starChamber });
-  }
-  platform(0, 2.6, 28, 9, 18);
-  platform(0, 2.15, 15, 8, 8);
-  platform(0, 1.65, -8, 15, 39);
-  platform(0, 1.4, 2, 10, 10);
-  platform(0, 1.4, -32, 12, 13);
-  platform(0, 7.9, 38, 8, 4, true);
-  for (let i = 0; i < 10; i++) platform(2, 3.1 + i * .5, 25 + i * 1.3, 2.5, 1.4, true);
-  platform(12, 1.4, 12, 17, 6);
-  platform(-13, 1.4, 12, 19, 6);
-  platform(19, 1.05, 9, 7, 8);
-  platform(24, 1.0, 6, 5, 5);
-  platform(24, 6.85, 1, 5, 5);
-  platform(25, -.2, 1, 6, 4);
-  platform(28, -1.65, 1, 5, 4);
-  platform(34, -3.85, 0, 30, 17);
-  platform(24, -3.85, 0, 8, 11);
-  platform(22, 1.65, -4, 6, 5);
-  platform(10, 1.65, -18, 8, 6);
-  platform(-12, 1.65, -18, 13, 7);
-  platform(-22, 1.4, 2, 7, 22);
-  platform(-36, 3.2, -3, 3, 3);
-  platform(-48, 5.4, 0, 5, 5);
-  platform(15, 1.65, -13, 13, 5);
-  platform(-12, 1.65, -5, 13, 5);
+  // --- 1. Starry Zenith & Bioluminescent Rock Strata Backdrop Dome ---
+  const backdropMat = createCavernBackdropMaterial();
+  realmGroup.add(new T.Mesh(new T.SphereGeometry(84, 36, 24), backdropMat));
 
-  // --- 1. Abyss Mirror Lake (VFX 7) & Water Curtain Entrance (VFX 1) ---
-  const lakeGeo = new T.CircleGeometry(58, 64);
+  // 4 Towering Perimeter Cave Waterfalls + Rising Base Mist Clouds
+  const curtainMat = createWaterCurtainMaterial();
+  const mistRingMat = createGodRayMaterial({ color: 0x8be4ff, intensity: 0.75, speed: 0.5 });
+  realmGroup.add(buildPerimeterCascades(curtainMat, mistRingMat));
+
+  // 300 Drifting Bioluminescent Spore Motes
+  const sporeCount = 300;
+  const sporeGeo = new T.BufferGeometry();
+  const sporePos = new Float32Array(sporeCount * 3);
+  const sporePhase = new Float32Array(sporeCount);
+  for (let i = 0; i < sporeCount; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const rad = 6 + Math.random() * 52;
+    sporePos[i * 3] = Math.cos(a) * rad;
+    sporePos[i * 3 + 1] = -2.5 + Math.random() * 24;
+    sporePos[i * 3 + 2] = Math.sin(a) * rad;
+    sporePhase[i] = Math.random();
+  }
+  sporeGeo.setAttribute("position", new T.BufferAttribute(sporePos, 3));
+  sporeGeo.setAttribute("aPhase", new T.BufferAttribute(sporePhase, 1));
+  const sporeMat = createCavernSporesMaterial();
+  realmGroup.add(new T.Points(sporeGeo, sporeMat));
+
+  // Sunken Floor + Entry Promenade + Stepped Rune Causeways + 4 Monumental Ruined Archways
+  const cavernFloor = new T.Mesh(new T.CircleGeometry(66, 48), wetStoneMat);
+  cavernFloor.rotation.x = -Math.PI / 2;
+  cavernFloor.position.y = -4.0;
+  realmGroup.add(cavernFloor);
+
+  const entryTerrace = new T.Mesh(new T.CylinderGeometry(6.8, 8.2, 6.4, 12), wetStoneMat);
+  entryTerrace.position.set(0, -0.8, 21.5);
+  realmGroup.add(entryTerrace);
+
+  // Monumental Archways framing Entry, East, West & North wings
+  [
+    { pos: [0, 2.2, 16], rotY: 0 },
+    { pos: [22, 0.2, 0], rotY: Math.PI / 2 },
+    { pos: [-22, 0.2, 0], rotY: Math.PI / 2 },
+    { pos: [0, 0.2, -22], rotY: 0 },
+  ].forEach((cfg) => {
+    const arch = buildAncientArchway({ stoneMat: wetStoneMat, bronzeMat, glowMat: glowCyanMat, amberMat: glowGoldMat, vineMat });
+    arch.position.set(...cfg.pos);
+    arch.rotation.y = cfg.rotY;
+    realmGroup.add(arch);
+  });
+
+  // Stepped Rune Causeways guiding sightlines
+  const northWalk = buildRuneCauseway({ stoneMat: wetStoneMat, runeMat: glowCyanMat, length: 14, width: 4.0 });
+  northWalk.position.set(0, 1.1, -28);
+  realmGroup.add(northWalk);
+  realmGroup.add(buildUpperRuinedViaducts(wetStoneMat, bronzeMat));
+
+  // V6: Star Chamber Interactive 3-Ring Celestial Astrolabe
+  const astrolabe = buildCelestialAstrolabe(bronzeMat, glowGoldMat, glowCyanMat);
+  astrolabe.group.position.set(0, 8.6, 40.5);
+  realmGroup.add(astrolabe.group);
+  const astrolabeSteps = [1, 2, 3];
+  let astrolabeSolved = false;
+
+  // V6: 3 Spiraling Updraft Wind Vortex Pillars
+  const updrafts = [
+    createUpdraftVortex(new T.Vector3(-23, 0.8, 3.5), 11.5, 2.3),
+    createUpdraftVortex(new T.Vector3(24, 0.6, -5.0), 11.5, 2.3),
+    createUpdraftVortex(new T.Vector3(0, 1.0, 9.5), 16.5, 2.5),
+  ];
+  updrafts.forEach((u) => realmGroup.add(u.group));
+  const floatingMarkers = [];
+
+  // 24 Perimeter Rock Pillars + 36 Grounded 5-Spire Crystal Clusters (1 Draw Call each!)
+  const pillarGeo = new T.CylinderGeometry(1.8, 3.6, 30, 7);
+  const pillarInst = new T.InstancedMesh(pillarGeo, wetStoneMat, 24);
+  const dummy = new T.Object3D();
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    const rad = 56 + (i % 3) * 4.5;
+    dummy.position.set(Math.cos(a) * rad, 10.5, Math.sin(a) * rad);
+    dummy.rotation.set(0, a, (i % 2 ? 1 : -1) * 0.07);
+    dummy.scale.set(0.95 + (i % 3) * 0.35, 1.0 + (i % 4) * 0.2, 0.95 + (i % 2) * 0.3);
+    dummy.updateMatrix();
+    pillarInst.setMatrixAt(i, dummy.matrix);
+  }
+  pillarInst.instanceMatrix.needsUpdate = true;
+  realmGroup.add(pillarInst);
+
+  const clusterGeo = buildCrystalClusterGeometry();
+  const crystalInst = new T.InstancedMesh(clusterGeo, glowCyanMat, 36);
+  for (let i = 0; i < 36; i++) {
+    const a = (i / 36) * Math.PI * 2;
+    const rad = 26 + (i % 4) * 5.2;
+    dummy.position.set(Math.cos(a) * rad, -4.0, Math.sin(a) * rad);
+    dummy.rotation.set(0, a * 1.7, 0);
+    dummy.scale.setScalar(0.85 + (i % 4) * 0.32);
+    dummy.updateMatrix();
+    crystalInst.setMatrixAt(i, dummy.matrix);
+  }
+  crystalInst.instanceMatrix.needsUpdate = true;
+  realmGroup.add(crystalInst);
+
+  // --- 2. Abyss Mirror Lake & Entry Water Curtain ---
+  const lakeGeo = new T.CircleGeometry(64, 64);
   lakeGeo.rotateX(-Math.PI / 2);
   const lakeMat = createAbyssLakeMaterial();
   const lakeMesh = new T.Mesh(lakeGeo, lakeMat);
   lakeMesh.position.y = WATER_LEVEL_Y[store.state.waterLevel];
   realmGroup.add(lakeMesh);
+  const starFishSchool = createStarFishSchool(24);
+  realmGroup.add(starFishSchool.mesh);
+  const lakeMist = createDriftingLakeMist(12);
+  realmGroup.add(lakeMist.group);
+  let waterVeilTimer = 0;
 
-  const curtainMat = createWaterCurtainMaterial();
   const curtainMesh = new T.Mesh(new T.PlaneGeometry(7.5, 9.0, 20, 20), curtainMat);
   curtainMesh.position.set(0, 4.5, 35.5);
   realmGroup.add(curtainMesh);
 
-  // --- 2. Central Sunken Star Tower, Seal Rings & Rising Spiral Climax Stairs ---
-  const towerGroup = new T.Group();
-  const towerCore = hero("central_tower", new T.Mesh(new T.CylinderGeometry(3.2, 4.8, 18, 12), wetStoneMat), -5);
-  towerCore.position.y = 5;
-  towerGroup.add(towerCore);
+  // --- 3. Hero Fluted Central Star Temple + Spiral Climax Stairs ---
+  const heroTower = buildHeroCentralTower({ stoneMat: wetStoneMat, bronzeMat, glowCyanMat, glowGoldMat });
+  realmGroup.add(heroTower.group);
+  const { sealRings, armillaryGroup, starCore: starCoreMesh, collider: towerColliderMesh } = heroTower;
 
-  const sealRings = [0, 1, 2].map((idx) => {
-    const ring = new T.Mesh(new T.TorusGeometry(5.2 + idx * 0.7, 0.24, 12, 36), glowCyanMat.clone());
-    ring.position.y = 4.2 + idx * 3.4;
-    ring.rotation.x = Math.PI / 2;
-    towerGroup.add(ring);
-    return ring;
-  });
-
-  // 16 Spiral steps around the central tower that rise from the lake during Climax
   const spiralSteps = Array.from({ length: 16 }, (_, i) => {
     const angle = (i / 16) * Math.PI * 2.2;
     const step = new T.Mesh(new T.BoxGeometry(2.4, 0.35, 1.5), wetStoneMat);
     const targetY = 1.2 + i * 1.05;
-    step.position.set(Math.cos(angle) * 5.6, store.state.climaxCompleted ? targetY : -6.0, Math.sin(angle) * 5.6);
+    step.position.set(Math.cos(angle) * 5.8, store.state.climaxCompleted ? targetY : -6.0, Math.sin(angle) * 5.8);
     step.rotation.y = -angle;
     step.userData.targetY = targetY;
-    towerGroup.add(step);
+    heroTower.group.add(step);
     return step;
   });
 
-  const starCoreMesh = new T.Mesh(new T.OctahedronGeometry(1.15, 1), glowGoldMat);
-  starCoreMesh.position.y = 18.8;
-  towerGroup.add(starCoreMesh);
-  realmGroup.add(towerGroup);
-
-  // Volumetric Skylight God Ray & 500 Reverse-Gravity Climax Droplets (VFX 2 & 8)
   const skylightMat = createGodRayMaterial({ color: 0xfff1cf, intensity: 1.5 });
   const skylightRay = new T.Mesh(new T.CylinderGeometry(2.8, 9.5, 36, 24, 1, true), skylightMat);
   skylightRay.position.set(0, 20, 0);
@@ -249,91 +324,120 @@ export function createSecretRealmSystem({
     seeds[i * 3 + 2] = 0.5 + Math.random() * 1.2;
   }
   dropletGeo.setAttribute("aSeed", new T.InstancedBufferAttribute(seeds, 3));
-  dropletGeo.instanceCount = dropletCount;
   const dropletMat = createClimaxDropletsMaterial();
   const dropletMesh = new T.Mesh(dropletGeo, dropletMat);
   dropletMesh.frustumCulled = false;
   dropletMesh.visible = store.state.climaxCompleted;
   realmGroup.add(dropletMesh);
 
-  // --- 3. Instanced Glowing Crystal Clusters (48 instances = 1 Draw Call) ---
-  const crystalCount = 48;
-  const crystalGeo = new T.ConeGeometry(0.32, 1.8, 6);
-  const crystalInst = new T.InstancedMesh(crystalGeo, glowCyanMat, crystalCount);
-  const dummy = new T.Object3D();
-  for (let i = 0; i < crystalCount; i++) {
-    const a = (i / crystalCount) * Math.PI * 2;
-    const rad = 24 + (i % 5) * 4.5;
-    dummy.position.set(Math.cos(a) * rad, -2.5 + (i % 6) * 2.2, Math.sin(a) * rad);
-    dummy.rotation.set((i % 3 - 1) * 0.25, a, (i % 2 ? 1 : -1) * 0.2);
-    dummy.scale.setScalar(0.65 + (i % 4) * 0.35);
-    dummy.updateMatrix();
-    crystalInst.setMatrixAt(i, dummy.matrix);
-  }
-  crystalInst.instanceMatrix.needsUpdate = true;
-  realmGroup.add(crystalInst);
-  const heroCrystal = hero("crystal_cluster", new T.Mesh(new T.ConeGeometry(.7, 2.4, 6), glowCyanMat));
-  heroCrystal.position.set(-3.4, 2.6, 23);
-  realmGroup.add(heroCrystal);
-  const starFish = hero("star_fish", new T.Mesh(new T.OctahedronGeometry(.45), glowGoldMat));
-  realmGroup.add(starFish);
+  // --- 4. Zone Beacons & Warm-Lit Safe Alcove Arches ---
+  const beaconMat = createGodRayMaterial({ color: 0x4ae2ff, intensity: 1.25, speed: 0.6 });
+  const zoneBeacons = {
+    eastTide: new T.Mesh(new T.CylinderGeometry(0.35, 0.9, 20, 12, 1, true), beaconMat),
+    westMist: new T.Mesh(new T.CylinderGeometry(0.35, 0.9, 20, 12, 1, true), beaconMat),
+    northEcho: new T.Mesh(new T.CylinderGeometry(0.35, 0.9, 20, 12, 1, true), beaconMat),
+  };
+  zoneBeacons.eastTide.position.set(42, 6.0, 0);
+  zoneBeacons.westMist.position.set(-48, 14.0, 0);
+  zoneBeacons.northEcho.position.set(0, 11.0, -34);
+  Object.values(zoneBeacons).forEach((b) => realmGroup.add(b));
 
-  // --- 4. Floating Spirit Rafts & Three Sluice Steles ---
+  function syncZoneBeacons() {
+    zoneBeacons.eastTide.visible = !store.state.sealsUnlocked.eastTide;
+    zoneBeacons.westMist.visible = !store.state.sealsUnlocked.westMist;
+    zoneBeacons.northEcho.visible = !store.state.sealsUnlocked.northEcho;
+  }
+
+  EAST_SAFE_ALCOVES.forEach((alc) => {
+    const archGroup = new T.Group();
+    archGroup.position.set(alc.center.x, -4.0, alc.center.z);
+    const arch = new T.Mesh(new T.TorusGeometry(2.0, 0.38, 8, 18, Math.PI), wetStoneMat);
+    arch.position.y = 1.8;
+    const padRing = new T.Mesh(new T.RingGeometry(1.6, 2.2, 24), glowGoldMat);
+    padRing.rotation.x = -Math.PI / 2;
+    padRing.position.y = 0.08;
+    const warmLight = new T.PointLight(0xffb457, 1.6, 10);
+    warmLight.position.y = 2.2;
+    archGroup.add(arch, padRing, warmLight);
+    realmGroup.add(archGroup);
+  });
+
+  // --- 5. Rafts, Sluice Steles, Mirrors, Braziers & Puzzles ---
   const rafts = [
-    { x: 20.7, z: 4, minFloorY: -3.8 },
+    { x: 20, z: 4, minFloorY: -3.8 },
     { x: -16, z: -12, minFloorY: -3.8 },
   ].map((cfg) => {
-    const raft = hero("spirit_raft", new T.Mesh(new T.BoxGeometry(3.6, 0.35, 2.4), wetStoneMat));
+    const raft = new T.Group();
+    const deck = new T.Mesh(new T.BoxGeometry(3.6, 0.3, 2.4), bronzeMat);
+    const lantern = new T.Mesh(new T.OctahedronGeometry(0.28, 0), glowGoldMat);
+    lantern.position.set(1.4, 0.75, 0);
+    raft.add(deck, lantern);
     raft.position.set(cfg.x, 0, cfg.z);
     raft.userData.minFloorY = cfg.minFloorY;
     realmGroup.add(raft);
     return raft;
   });
   const waterCtrl = new WaterLevelController(lakeMesh, rafts, store.state.waterLevel);
-  waterCtrl.update(0, 0);
 
   const sluiceSteles = [
-    { id: "stele_low", pos: new T.Vector3(24, -3.5, 3.4), delta: +1 },
-    { id: "stele_mid", pos: new T.Vector3(24, 1.0, 6), delta: -1 },
-    { id: "stele_high", pos: new T.Vector3(22, 7.2, 0), delta: +1 },
+    { id: "stele_low", pos: new T.Vector3(24, -3.5, -2) },
+    { id: "stele_mid", pos: new T.Vector3(24, 1.0, 6) },
+    { id: "stele_high", pos: new T.Vector3(22, 7.2, 0) },
   ].map((s) => {
-    const mesh = hero("sluice_stele", new T.Mesh(new T.BoxGeometry(1.1, 3.0, 0.5), wetStoneMat.clone()), -1.3);
-    mesh.position.copy(s.pos);
-    realmGroup.add(mesh);
-    return { ...s, mesh };
+    const grp = new T.Group();
+    grp.position.copy(s.pos);
+    const body = new T.Mesh(new T.CylinderGeometry(0.45, 0.65, 3.0, 6), wetStoneMat);
+    const slots = [0, 1, 2].map((idx) => {
+      const slot = new T.Mesh(new T.BoxGeometry(0.45, 0.22, 0.52), glowCyanMat.clone());
+      slot.position.y = -0.6 + idx * 0.65;
+      grp.add(slot);
+      return slot;
+    });
+    grp.add(body);
+    const mkr = createInteractionMarker(0x7ef2ff);
+    mkr.position.y = 2.35;
+    grp.add(mkr);
+    floatingMarkers.push(mkr);
+    realmGroup.add(grp);
+    return { ...s, mesh: grp, slots };
   });
 
   function syncSluiceSteles() {
     sluiceSteles.forEach((s) => {
-      s.mesh.material.emissive = new T.Color(0x38d9f5);
-      s.mesh.material.emissiveIntensity = 0.25 + store.state.waterLevel * 0.35;
+      s.slots.forEach((slot, idx) => {
+        slot.material.emissiveIntensity = idx <= store.state.waterLevel ? 1.8 : 0.1;
+      });
     });
   }
 
-  // East sunken light core & reverse Star Chamber switch (Low Water objectives)
-  const eastCoreMesh = new T.Mesh(new T.OctahedronGeometry(0.55, 0), glowGoldMat);
-  eastCoreMesh.position.set(42, -3.2, 0);
+  const eastCoreMesh = new T.Mesh(new T.OctahedronGeometry(0.65, 0), glowGoldMat);
+  eastCoreMesh.position.set(42, -3.1, 0);
   eastCoreMesh.visible = !store.state.sealsUnlocked.eastTide;
   realmGroup.add(eastCoreMesh);
 
   const eastAltarPos = new T.Vector3(24, 7.4, 2);
   const sunkenSwitchPos = new T.Vector3(38, -3.4, -5.5);
 
-  // --- 5. Six Rotatable Light Mirrors + Dynamic Beams + Hit Flares ---
   const mirrorCoords = [
-    [14, 1.4, 12],
-    [22, 2.2, -4],
-    [10, 2.6, -18],
-    [-14, 1.6, 12],
-    [-22, 2.4, -2],
-    [-12, 2.8, -18],
+    [14, 1.4, 12], [22, 2.2, -4], [10, 2.6, -18],
+    [-14, 1.6, 12], [-22, 2.4, -2], [-12, 2.8, -18],
   ];
   const mirrors = mirrorCoords.map(([x, y, z], id) => {
-    const mesh = hero("light_mirror", new T.Mesh(new T.BoxGeometry(1.6, 2.4, 0.25), mirrorMetalMat), -2.25);
-    mesh.position.set(x, y, z);
-    mesh.userData.mirrorId = id;
-    realmGroup.add(mesh);
-    return { id, mesh, normalLocal: new T.Vector3(0, 0, 1) };
+    const ped = new T.Mesh(new T.CylinderGeometry(0.75, 0.95, 1.2, 8), wetStoneMat);
+    ped.position.set(x, y - 1.1, z);
+    realmGroup.add(ped);
+    const plate = new T.Mesh(new T.CylinderGeometry(0.95, 0.95, 0.16, 20), mirrorMetalMat);
+    plate.rotation.x = Math.PI / 2;
+    const frame = new T.Mesh(new T.TorusGeometry(0.98, 0.1, 8, 24), bronzeMat);
+    const pivot = new T.Group();
+    pivot.position.set(x, y, z);
+    pivot.add(plate, frame);
+    const mkr = createInteractionMarker(0xffd573);
+    mkr.position.y = 1.65;
+    pivot.add(mkr);
+    floatingMarkers.push(mkr);
+    realmGroup.add(pivot);
+    return { id, mesh: plate, pivot, normalLocal: new T.Vector3(0, 1, 0) };
   });
 
   const receivers = [
@@ -348,17 +452,11 @@ export function createSecretRealmSystem({
 
   const starChamberDoor = new T.Mesh(new T.BoxGeometry(4.2, 4.8, 0.6), wetStoneMat);
   starChamberDoor.position.set(0, 9.0, 36.2);
+  starChamberDoor.visible = !store.state.starChamberOpened;
   realmGroup.add(starChamberDoor);
-  function syncStarChamber() {
-    starChamberDoor.visible = !store.state.starChamberOpened;
-    for (const platform of platforms) {
-      if (platform.starChamber) platform.mesh.visible = store.state.starChamberOpened;
-    }
-  }
-  syncStarChamber();
 
-  const emitters = [[3, 0, 60], [0, 1, 120]].map(([mirror, receiver, angle]) => {
-    const target = mirrors[mirror].mesh.position;
+  const emitters = [[3, 60, 0], [0, 120, 1]].map(([mirror, angle, receiver]) => {
+    const target = mirrors[mirror].pivot.position;
     const heading = T.MathUtils.degToRad(angle);
     const normal = new T.Vector3(Math.sin(heading), 0, Math.cos(heading));
     const dir = receivers[receiver].mesh.position.clone().sub(target).normalize().reflect(normal);
@@ -368,7 +466,7 @@ export function createSecretRealmSystem({
     emitters,
     mirrors,
     receivers,
-    blockers: [towerCore],
+    blockers: [towerColliderMesh],
   });
 
   const beamGroup = new T.Group();
@@ -377,26 +475,24 @@ export function createSecretRealmSystem({
 
   function syncMirrorMeshes() {
     for (const m of mirrors) {
-      m.mesh.rotation.y = T.MathUtils.degToRad(store.state.mirrorAngles[m.id] ?? 0);
-      m.mesh.updateMatrixWorld(true);
+      m.pivot.rotation.y = T.MathUtils.degToRad(store.state.mirrorAngles[m.id] ?? 0);
+      m.pivot.updateMatrixWorld(true);
     }
   }
 
-  function tryOpenStarChamber(fromRemote = false) {
+  function tryOpenStarChamber() {
     if (beamHitsStarChamber && sunkenReverseSwitchHit) {
-      if (!store.openStarChamber({ fromRemote })) return;
-      onStatusHint?.("星图密室已开启——瀑布上方传来古老星盘的共鸣");
+      store.openStarChamber();
+      notify("星图密室已开启——瀑布上方传来古老星盘的共鸣");
     }
   }
 
-  let beamWaterY = waterCtrl.currentY;
-  function refreshLightBeams(fromRemote = false) {
-    beamWaterY = waterCtrl.currentY;
-    realmGroup.updateMatrixWorld(true);
+  function refreshLightBeams() {
     while (beamGroup.children.length) {
       const child = beamGroup.children.pop();
       child.geometry?.dispose();
     }
+    realmGroup.updateMatrixWorld(true);
     const { segments, hitReceivers, hitPoints } = lightPuzzle.solve(waterCtrl.currentY);
     const up = new T.Vector3(0, 1, 0);
     for (const seg of segments) {
@@ -413,12 +509,11 @@ export function createSecretRealmSystem({
       flare.position.copy(hp.point);
       beamGroup.add(flare);
     }
-    if (hitReceivers.has("west_tower_lock")) store.unlockSeal("westMist", { fromRemote });
+    if (hitReceivers.has("west_tower_lock")) store.unlockSeal("westMist");
     beamHitsStarChamber = hitReceivers.has("star_chamber_lock");
-    tryOpenStarChamber(fromRemote);
+    tryOpenStarChamber();
   }
 
-  // --- 6. West-Zone Lantern Dissolve Platforms, Wind Ribbon & Braziers ---
   const mistPlatforms = [-28, -32, -36, -40, -44].map((x, idx) => {
     const mat = applyLanternDissolveShader(wetStoneMat.clone());
     const mesh = new T.Mesh(new T.BoxGeometry(2.8, 0.45, 2.8), mat);
@@ -430,19 +525,15 @@ export function createSecretRealmSystem({
   const mistCtrl = new MistBridgeController(mistPlatforms);
 
   const windCurve = new T.CatmullRomCurve3([
-    new T.Vector3(-36, 3.0, -14),
-    new T.Vector3(-36, 3.5, 0),
-    new T.Vector3(-36, 3.0, 14),
+    new T.Vector3(-36, 3.0, -14), new T.Vector3(-36, 3.5, 0), new T.Vector3(-36, 3.0, 14),
   ]);
   const windRibbonMat = createWindRibbonMaterial();
-  const windRibbon = new T.Mesh(new T.TubeGeometry(windCurve, 28, 0.25, 6, false), windRibbonMat);
-  realmGroup.add(windRibbon);
+  realmGroup.add(new T.Mesh(new T.TubeGeometry(windCurve, 28, 0.25, 6, false), windRibbonMat));
 
   const braziers = ["west_brazier_1", "west_brazier_2", "west_brazier_3"].map((id) => {
     const pos = REALM_ANCHORS[id];
-    const mesh = hero("ancient_brazier", new T.Mesh(new T.CylinderGeometry(0.55, 0.35, 1.1, 8), wetStoneMat.clone()));
+    const mesh = new T.Mesh(new T.CylinderGeometry(0.62, 0.35, 1.1, 10), wetStoneMat.clone());
     mesh.position.set(pos.x, pos.y - 0.5, pos.z);
-    mesh.userData.brazierId = id;
     realmGroup.add(mesh);
     return { id, mesh };
   });
@@ -455,24 +546,15 @@ export function createSecretRealmSystem({
     }
   }
 
-  // --- 7. North-Zone Echo Chord & East-Zone Tidal Surge ---
   const echoPuzzle = new EchoChordPuzzle();
   const focalRingPos = new T.Vector3(0, 1.4, -34);
+  const focalVisual = new T.Mesh(new T.RingGeometry(2.4, 3.0, 32), glowCyanMat);
+  focalVisual.rotation.x = -Math.PI / 2;
+  focalVisual.position.copy(focalRingPos);
+  realmGroup.add(focalVisual);
 
-  const bell = hero("resonance_bell", new T.Mesh(new T.CylinderGeometry(.62, .85, 1.6, 12), glowGoldMat), -.7);
-  bell.position.copy(focalRingPos).add(new T.Vector3(0, 1, -2.5));
-  realmGroup.add(bell);
-  const focalRing = new T.Mesh(new T.RingGeometry(1.2, 1.32, 36), glowCyanMat);
-  focalRing.rotation.x = -Math.PI / 2;
-  focalRing.position.copy(focalRingPos).y += .02;
-  realmGroup.add(focalRing);
-
-  const surgeMat = createTidalSurgeMaterial();
-  const surgeWaveMesh = new T.Mesh(new T.PlaneGeometry(14, 4.2, 24, 12), surgeMat);
-  surgeWaveMesh.position.set(34, -2.1, 0);
-  surgeWaveMesh.rotation.y = -Math.PI / 2;
-  surgeWaveMesh.visible = false;
-  realmGroup.add(surgeWaveMesh);
+  const surgeVfx = createTidalSurgeEnsemble();
+  realmGroup.add(surgeVfx.waveGroup, surgeVfx.floorRushMesh);
 
   const conduitMats = [0, 1, 2].map(() => createEnergyConduitMaterial(0x38d9f5));
   const conduitPaths = [
@@ -481,8 +563,7 @@ export function createSecretRealmSystem({
     [new T.Vector3(0, 1, -24), new T.Vector3(0, 6, -12), new T.Vector3(0, 11.0, -4.5)],
   ];
   conduitPaths.forEach((pts, i) => {
-    const tube = new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 24, 0.14, 6, false), conduitMats[i]);
-    realmGroup.add(tube);
+    realmGroup.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 24, 0.14, 6, false), conduitMats[i]));
   });
 
   const respawnCtrl = new SafeRespawnController(REALM_ANCHORS, EAST_SAFE_ALCOVES);
@@ -490,80 +571,83 @@ export function createSecretRealmSystem({
   syncSluiceSteles();
   syncMirrorMeshes();
   syncBrazierLights();
+  syncZoneBeacons();
   refreshLightBeams();
 
-  setModels(models);
-  const exitVeil = new T.Vector3(0, 2.6, 35);
-  function findInteraction(pos) {
-    const at = (point, radius, label, run) => pos.distanceTo(point) <= radius && {
-      label, anchor: [point.x, point.y + .7, point.z], run,
-    };
-    for (const stele of sluiceSteles) {
-      const action = at(stele.pos, 3, "调节水位", () => {
-        const level = (store.state.waterLevel + 1) % 3;
-        store.setWaterLevel(level);
-        onStatusHint?.(["低水位", "中水位", "高水位"][level]);
-      });
-      if (action) return action;
+  function getContextualPrompt(playerPos) {
+    for (const s of sluiceSteles) {
+      if (playerPos.distanceTo(s.pos) <= 3.2) return "[E] 切换全局水位（低 / 中 / 高）";
     }
-    for (const mirror of mirrors) {
-      const action = at(mirror.mesh.position, 3, "转动光镜", () => store.rotateMirror(mirror.id, 15));
-      if (action) return action;
+    for (const m of mirrors) {
+      if (playerPos.distanceTo(m.pivot.position) <= 3.2) return "[E] 旋转古石镜（+15°）调整光束";
     }
-    for (const brazier of braziers) {
-      const action = at(brazier.mesh.position, 2.6, "点燃火盆", () => {
-        store.lightBrazier(brazier.id);
-        mistCtrl.refillOil();
-      });
-      if (action) return action;
+    if (!store.state.sealsUnlocked.eastTide && !carryingEastCore && playerPos.distanceTo(eastCoreMesh.position) <= 2.8) {
+      return "[E] 拾取湖底光核";
     }
-    if (!store.state.sealsUnlocked.eastTide) {
-      const action = carryingEastCore
-        ? at(eastAltarPos, 3.2, "放入光核", () => store.unlockSeal("eastTide"))
-        : at(eastCoreMesh.position, 2.6, "拾取湖底光核", () => {
-          carryingEastCore = true;
-          eastCoreMesh.visible = false;
-        });
-      if (action) return action;
+    if (carryingEastCore && playerPos.distanceTo(eastAltarPos) <= 3.4) {
+      return "[E] 放入光核，连通东侧潮汐水脉";
     }
-    if (!store.state.sealsUnlocked.northEcho) {
-      const action = at(focalRingPos, 3.2, "查看回声环", () => onStatusHint?.("用手碟敲 1（D），听到回声时敲 5（A）"));
-      if (action) return action;
+    if (!store.state.sealsUnlocked.northEcho && playerPos.distanceTo(focalRingPos) <= 3.4) {
+      return "站在声学环内：敲低音 D，等 1.2 秒回声响起时叠敲 A";
     }
-    if (!sunkenReverseSwitchHit && store.state.waterLevel === 0) {
-      const action = at(sunkenSwitchPos, 2.8, "触发湖底机关", () => {
-        sunkenReverseSwitchHit = true;
-        tryOpenStarChamber();
-      });
-      if (action) return action;
+    if (store.state.starChamberOpened && !astrolabeSolved && playerPos.distanceTo(astrolabe.group.position) <= 3.8) {
+      return "[E] 旋转星盘环，校准沉星密室星轨";
     }
-    for (const raft of rafts) {
-      const action = at(raft.position, 3, "登上灵筏", () => {
-        pos.copy(raft.position);
-        pos.y += .2;
-      });
-      if (action) return action;
+    if (store.state.climaxCompleted && playerPos.distanceTo(starCoreMesh.position) <= 3.8) {
+      return "[E] 触碰沉星核心，乘流返回主世界瀑布顶";
     }
-    if (store.state.climaxCompleted) {
-      const action = at(starCoreMesh.position, 3.6, "前往瀑布顶", () => "waterfall-top");
-      if (action) return action;
-    }
-    return at(exitVeil, 3, "离开沉星镜渊", () => "exit");
+    return "";
   }
 
   return {
-    setModels,
-    findInteraction,
     group: realmGroup,
     store,
+    hud,
     isActive: () => active,
+    getContextualPrompt,
+
+    findInteraction(playerPos) {
+      if (!active) return null;
+      for (const s of sluiceSteles) {
+        if (playerPos.distanceTo(s.pos) <= 3.2) {
+          return { label: "切换全局水位", anchor: [s.pos.x, s.pos.y + 1.4, s.pos.z] };
+        }
+      }
+      for (const m of mirrors) {
+        if (playerPos.distanceTo(m.pivot.position) <= 3.2) {
+          return { label: "旋转古石镜（+15°）", anchor: [m.pivot.position.x, m.pivot.position.y + 1.5, m.pivot.position.z] };
+        }
+      }
+      if (!store.state.sealsUnlocked.eastTide && !carryingEastCore && playerPos.distanceTo(eastCoreMesh.position) <= 2.8) {
+        return { label: "拾取湖底光核", anchor: [eastCoreMesh.position.x, eastCoreMesh.position.y + 0.8, eastCoreMesh.position.z] };
+      }
+      if (carryingEastCore && playerPos.distanceTo(eastAltarPos) <= 3.4) {
+        return { label: "放入光核连通水脉", anchor: [eastAltarPos.x, eastAltarPos.y + 1.0, eastAltarPos.z] };
+      }
+      if (!sunkenReverseSwitchHit && store.state.waterLevel === 0 && playerPos.distanceTo(sunkenSwitchPos) <= 2.8) {
+        return { label: "触动湖底暗纹机关", anchor: [sunkenSwitchPos.x, sunkenSwitchPos.y + 0.8, sunkenSwitchPos.z] };
+      }
+      if (store.state.starChamberOpened && !astrolabeSolved && playerPos.distanceTo(astrolabe.group.position) <= 3.8) {
+        return { label: "旋转星盘校准星轨", anchor: [astrolabe.group.position.x, astrolabe.group.position.y + 1.2, astrolabe.group.position.z] };
+      }
+      if (store.state.climaxCompleted && playerPos.distanceTo(starCoreMesh.position) <= 3.8) {
+        return { label: "触碰沉星核心返回瀑布顶", anchor: [starCoreMesh.position.x, starCoreMesh.position.y + 1.0, starCoreMesh.position.z] };
+      }
+      if (Math.hypot(playerPos.x, playerPos.z - 35.5) <= 3.8 && playerPos.y <= 6.5) {
+        return { label: "穿过水帘返回溪谷", anchor: [0, 3.8, 35.5] };
+      }
+      return null;
+    },
 
     enter(playerPos) {
       if (active) return;
       active = true;
+      waterVeilTimer = 1.4;
       store.unlockEntrance();
       if (mainWorldGroup) mainWorldGroup.visible = false;
       realmGroup.visible = true;
+      hud.show();
+      hud.showToast("已进入沉星镜渊：沿光柱解开东、西、北三道水脉封印", 4800);
       playerPos.copy(REALM_ANCHORS.entry_ledge);
       onRealmToggle?.(true, store.state);
     },
@@ -572,37 +656,105 @@ export function createSecretRealmSystem({
       if (!active) return;
       active = false;
       realmGroup.visible = false;
+      hud.hide();
       if (mainWorldGroup) mainWorldGroup.visible = true;
       onRealmToggle?.(false, { returnToWaterfallTop, state: store.state });
     },
 
-    /** Unified E-key interaction handler for all Secret Realm puzzle objects */
     interact(playerPos) {
       if (!active) return null;
-      const action = findInteraction(playerPos);
-      if (!action) return null;
-      const result = action.run();
-      if (result === "exit" || result === "waterfall-top") this.exit(playerPos, result === "waterfall-top");
-      return action;
+      for (const s of sluiceSteles) {
+        if (playerPos.distanceTo(s.pos) <= 3.2) {
+          const next = (store.state.waterLevel + 1) % 3;
+          store.setWaterLevel(next);
+          notify(`水位切换至：${["低水位（露出湖底）", "中水位（对齐光镜）", "高水位（浮舟登顶）"][next]}`);
+          return { type: "sluice", level: next };
+        }
+      }
+      for (const m of mirrors) {
+        if (playerPos.distanceTo(m.pivot.position) <= 3.2) {
+          store.rotateMirror(m.id, 15);
+          return { type: "mirror", mirrorId: m.id, angle: store.state.mirrorAngles[m.id] };
+        }
+      }
+      if (!store.state.sealsUnlocked.eastTide && !carryingEastCore && playerPos.distanceTo(eastCoreMesh.position) <= 2.8) {
+        carryingEastCore = true;
+        eastCoreMesh.visible = false;
+        notify("已拾取湖底光核：躲开暗涌并切高水位送至东侧高台祭坛");
+        return { type: "east-core-pickup" };
+      }
+      if (carryingEastCore && playerPos.distanceTo(eastAltarPos) <= 3.4) {
+        carryingEastCore = false;
+        store.unlockSeal("eastTide");
+        notify("东侧潮汐水脉已连通！");
+        return { type: "east-seal-unlock" };
+      }
+      if (!sunkenReverseSwitchHit && store.state.waterLevel === 0 && playerPos.distanceTo(sunkenSwitchPos) <= 2.8) {
+        sunkenReverseSwitchHit = true;
+        notify("湖底隐藏暗纹机关已触发");
+        tryOpenStarChamber();
+        return { type: "sunken-switch" };
+      }
+      if (store.state.starChamberOpened && !astrolabeSolved && playerPos.distanceTo(astrolabe.group.position) <= 3.8) {
+        const idx = astrolabeSteps.findIndex((s) => s !== 0);
+        if (idx >= 0) {
+          astrolabeSteps[idx] = (astrolabeSteps[idx] + 1) % 4;
+          if (astrolabeSteps.every((s) => s === 0)) {
+            astrolabeSolved = true;
+            notify("三环浑天星盘已对齐！星图密室共鸣解锁");
+            onClimaxReward?.();
+          } else {
+            notify(`已校准第 ${idx + 1} 环星轨`);
+          }
+          return { type: "astrolabe", ring: idx, solved: astrolabeSolved, steps: [...astrolabeSteps] };
+        }
+      }
+      if (store.state.climaxCompleted && playerPos.distanceTo(starCoreMesh.position) <= 3.8) {
+        this.exit(playerPos, true);
+        return { type: "climax-return" };
+      }
+      if (Math.hypot(playerPos.x, playerPos.z - 35.5) <= 3.8 && playerPos.y <= 6.5) {
+        this.exit(playerPos, false);
+        return { type: "exit-portal" };
+      }
+      return null;
     },
 
-    sampleFloorY(x, z, feetY = Infinity) {
+    sampleFloorY(x, z, currentY = Infinity) {
       if (!active) return null;
-      let floor = -Infinity;
-      const accept = height => {
-        if (height !== null && height <= feetY + .58) floor = Math.max(floor, height);
+      let best = null;
+      const consider = (y) => {
+        if (y === null || y === undefined) return;
+        if (y <= currentY + 1.1 && (best === null || y > best)) best = y;
       };
-      for (const p of platforms) {
-        if (p.mesh.visible && Math.abs(x - p.x) <= p.width / 2 && Math.abs(z - p.z) <= p.depth / 2) accept(p.y);
-      }
-      accept(mistCtrl.sampleSolidFloorY(x, z));
+      consider(mistCtrl.sampleSolidFloorY(x, z));
       for (const raft of rafts) {
-        if (Math.abs(x - raft.position.x) <= 1.85 && Math.abs(z - raft.position.z) <= 1.25) accept(raft.position.y + .2);
+        if (Math.abs(x - raft.position.x) <= 1.85 && Math.abs(z - raft.position.z) <= 1.25) {
+          consider(raft.position.y + 0.2);
+        }
       }
       for (const step of spiralSteps) {
-        if (step.position.y > -2 && Math.hypot(x - step.position.x, z - step.position.z) <= 1.15) accept(step.position.y + .18);
+        if (step.position.y > -2.0 && Math.hypot(x - step.position.x, z - step.position.z) <= 1.55) {
+          consider(step.position.y + 0.18);
+        }
       }
-      return Number.isFinite(floor) ? floor : null;
+      // Static terraces, causeways, anchors, star chamber & cavern floor
+      if (Math.hypot(x, z - 21.5) <= 7.2 || (Math.abs(x) <= 3.8 && z >= 18 && z <= 36.5)) {
+        consider(2.6);
+      }
+      if (Math.abs(x) <= 2.4 && z >= -36 && z <= -18) {
+        consider(1.4);
+      }
+      if (Math.hypot(x, z - 39) <= 6.2) {
+        consider(9.0);
+      }
+      for (const anchor of Object.values(REALM_ANCHORS)) {
+        if (Math.hypot(x - anchor.x, z - anchor.z) <= 3.8) consider(anchor.y);
+      }
+      if (Math.hypot(x, z) <= 66) {
+        consider(-4.0);
+      }
+      return best;
     },
 
     spawnSonarPulse(origin, color = 0x38d9f5) {
@@ -616,12 +768,13 @@ export function createSecretRealmSystem({
     onHandpanNote(midi, playerPos) {
       if (!active) return null;
       this.spawnSonarPulse(playerPos);
-      const onFocal = playerPos.distanceTo(focalRingPos) <= 3.2;
+      const onFocal = playerPos.distanceTo(focalRingPos) <= 3.4;
       const res = echoPuzzle.onNotePlayed(midi, onFocal);
+      if (res.status === "echo-primed") notify("回声正在洞壁反射…1.2 秒后叠敲 A 音形成五度和弦！");
       if (res.status === "chord-unlocked") {
         this.spawnSonarPulse(focalRingPos, 0xffd166);
         store.unlockSeal("northEcho");
-        onStatusHint?.("北侧回声封印已震碎");
+        notify("北侧回声封印已震碎！");
       }
       return res;
     },
@@ -629,38 +782,39 @@ export function createSecretRealmSystem({
     update(dt, clock, { playerPos, lanternOn, onTeleport }) {
       if (!active) return { fade01: 0, surgeWarning01: 0, oil01: 1, windPushZ: 0 };
 
+      backdropMat.uniforms.uTime.value = clock;
+      sporeMat.uniforms.uTime.value = clock;
       curtainMat.uniforms.uTime.value = clock;
+      mistRingMat.uniforms.uTime.value = clock;
       skylightMat.uniforms.uTime.value = clock;
+      beaconMat.uniforms.uTime.value = clock;
       beamMat.uniforms.uTime.value = clock;
       windRibbonMat.uniforms.uTime.value = clock;
-      surgeMat.uniforms.uTime.value = clock;
       lakeMat.uniforms.uTime.value = clock;
       dropletMat.uniforms.uTime.value = clock;
 
+      const prevY = waterCtrl.currentY;
       waterCtrl.update(dt, clock);
-      if (Math.abs(waterCtrl.currentY - beamWaterY) > .04) {
-        refreshLightBeams();
-      }
+      if (Math.abs(waterCtrl.currentY - prevY) > 0.02) refreshLightBeams();
 
       sealRings.forEach((ring, i) => {
         ring.rotation.z += dt * (0.25 + i * 0.12) * (i % 2 === 0 ? 1 : -1);
       });
+      armillaryGroup.rotation.y += dt * 0.45;
       starCoreMesh.rotation.y += dt * 0.8;
-      starFish.position.set(Math.cos(clock * .4) * 10, waterCtrl.currentY - .3, Math.sin(clock * .4) * 10);
-      starFish.rotation.y = -clock * .4;
+      eastCoreMesh.rotation.y += dt * 1.6;
 
       const mist = mistCtrl.update(dt, playerPos, lanternOn, clock);
       windRibbonMat.uniforms.uDarkReveal.value = mist.darkReveal01;
       windRibbonMat.uniforms.uWindStrength.value = mist.windStrength;
 
       for (const b of braziers) {
-        if (store.state.litBraziers.includes(b.id) && playerPos.distanceTo(b.mesh.position) < 2.6) {
-          store.lightBrazier(b.id);
+        if (playerPos.distanceTo(b.mesh.position) < 2.6) {
+          if (store.lightBrazier(b.id)) notify("已点燃古石火盆（存档点 + 补满灯油）");
           mistCtrl.refillOil();
         }
       }
 
-      // Update Sonar Pulses & Drive Wall Sonar Contour Scan
       if (activePulses.length > 0) {
         const latest = activePulses[activePulses.length - 1];
         const prog = Math.min(1, latest.age / latest.duration);
@@ -685,31 +839,40 @@ export function createSecretRealmSystem({
         }
       }
 
-      // Underground Tidal Surge with Safe Alcove Protection
       const surge = store.tickSurge(dt);
       lakeMat.uniforms.uSurgeIntensity.value = surge.warning01;
-      surgeWaveMesh.visible = surge.phase === "surge";
+      surgeVfx.update(clock, surge.phase, surge.warning01, surge.waveProgress);
+
+      const inSafeAlcove = respawnCtrl.isProtectedInAlcove(playerPos);
       if (surge.phase === "surge") {
-        surgeWaveMesh.position.x = 48 - surge.waveProgress * 28;
-        surgeMat.uniforms.uOpacity.value = Math.sin(surge.waveProgress * Math.PI);
-        const hitByWave = playerPos.x > 22 && playerPos.y < -2.2
-          && Math.abs(playerPos.x - surgeWaveMesh.position.x) < 2.2
-          && !respawnCtrl.isProtectedInAlcove(playerPos);
+        const waveX = surgeVfx.waveGroup.position.x;
+        const hitByWave = playerPos.x > 22 && playerPos.y < -2.0
+          && Math.abs(playerPos.x - waveX) < 2.6
+          && !inSafeAlcove;
         if (hitByWave) {
           if (carryingEastCore) {
             carryingEastCore = false;
             eastCoreMesh.visible = true;
           }
+          notify("被地下激流冲回中庭！下次听到预警请躲入发光的暖色避水石拱");
           respawnCtrl.trigger("entry_ledge");
         }
       }
 
-      if (playerPos.y < -7.5) {
-        if (carryingEastCore) { carryingEastCore = false; eastCoreMesh.visible = !store.state.sealsUnlocked.eastTide; }
-        respawnCtrl.trigger(store.state.lastSafeAnchor);
-      }
+      if (playerPos.y < -7.5) respawnCtrl.trigger(store.state.lastSafeAnchor);
 
-      // 8-second Climax Sequence (energy conduits -> skylight -> rising spiral stairs -> droplets)
+      const countdown = surge.phase === "warning"
+        ? Math.max(0, SURGE_CONFIG.cycleSec - store.state.surgeTimer)
+        : 0;
+      hud.update({
+        state: store.state,
+        promptText: getContextualPrompt(playerPos),
+        surgePhase: surge.phase,
+        surgeCountdownSec: countdown,
+        carryingCore: carryingEastCore,
+        inSafeAlcove,
+      });
+
       if (climaxTime >= 0 && climaxTime < 8.0) {
         climaxTime += dt;
         conduitMats.forEach((m) => {
@@ -720,6 +883,7 @@ export function createSecretRealmSystem({
           skylightRay.visible = true;
           dropletMesh.visible = true;
           const rise01 = Math.min(1, (climaxTime - 2.5) / 3.5);
+          backdropMat.uniforms.uClimax.value = rise01;
           lakeMat.uniforms.uClimaxGlow.value = rise01;
           dropletMat.uniforms.uIntensity.value = rise01;
           spiralSteps.forEach((step, idx) => {
@@ -729,20 +893,50 @@ export function createSecretRealmSystem({
         }
         if (climaxTime >= 8.0) {
           store.completeClimax();
+          notify("天窗已开！沿螺旋石阶登上塔顶触碰沉星核心");
           onClimaxReward?.();
         }
       } else if (store.state.climaxCompleted) {
+        backdropMat.uniforms.uClimax.value = 1.0;
         lakeMat.uniforms.uClimaxGlow.value = 1.0;
         dropletMat.uniforms.uIntensity.value = 1.0;
       }
 
       const fade01 = respawnCtrl.update(dt, (target) => onTeleport?.(target));
+      starFishSchool.update(clock, waterCtrl.currentY);
+      lakeMist.update(clock, waterCtrl.currentY);
+      astrolabe.rings.forEach((r, i) => {
+        const targetRot = (astrolabeSteps[i] * Math.PI) / 2;
+        r.rotation.z += (targetRot - r.rotation.z) * Math.min(1, dt * 6);
+      });
+      astrolabe.heart.rotation.y = clock * 1.1;
+      floatingMarkers.forEach((m, i) => {
+        m.rotation.y = clock * 1.8 + i;
+        m.position.y += Math.sin(clock * 3.0 + i) * 0.0025;
+      });
+      let updraftLiftY = 0;
+      updrafts.forEach((u, idx) => {
+        const activeVortex = idx < 2 || store.areAllSealsUnlocked();
+        u.setActive(activeVortex);
+        if (activeVortex) {
+          u.update(clock);
+          const horiz = Math.hypot(playerPos.x - u.pos.x, playerPos.z - u.pos.z);
+          const relY = playerPos.y - u.pos.y;
+          if (horiz <= u.radius && relY >= -0.5 && relY <= u.height) {
+            updraftLiftY = Math.max(updraftLiftY, 6.8 * (1 - Math.max(0, relY / u.height) * 0.25));
+          }
+        }
+      });
+      if (waterVeilTimer > 0) waterVeilTimer = Math.max(0, waterVeilTimer - dt);
+      const cameraShake = surge.warning01 * 0.018 + (climaxTime >= 2.3 && climaxTime <= 4.2 ? 0.024 : 0);
       return {
         fade01,
         surgeWarning01: surge.warning01,
         oil01: mist.oil01,
         windPushZ: mist.windPushZ,
-        wet01: Math.max(0, 1 - playerPos.distanceTo(exitVeil) / 3),
+        cameraShake,
+        updraftLiftY,
+        waterVeil01: waterVeilTimer / 1.4,
       };
     },
   };

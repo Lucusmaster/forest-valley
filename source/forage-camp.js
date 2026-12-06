@@ -19,10 +19,10 @@ export const recipes = {
   "wood-harp": ["原木竖琴", { driftwood: 3, feather: 2 }]
 };
 export const campPoints = {
-  fire: [-34, 25], seat: [-35.85, 25.45], hanging: [-30.6, 23],
-  feeder: [-33.4, 21], easel: [tarotStand.x, tarotStand.z], craft: [-30.8, 26.8]
+  fire: [-27.2, 28.8], seat: [-29.5, 29.3], hanging: [-25.6, 25.4],
+  feeder: [-27.6, 32.2], easel: [tarotStand.x, tarotStand.z], craft: [-24.6, 30.4]
 };
-export const warmTeapotPoint = { x: -32.86, z: 24.34 };
+export const warmTeapotPoint = { x: -25.4, z: 27.6 };
 export const campfireLit = camp => camp.campfire === "basic-fire" || camp.campfire === "rain-shelter";
 export const warmTeapotAvailable = (data, date = new Date()) => isSolsticeWindow(date) ||
   (resolveSeason(data.season, date) === "winter" && campfireLit(data.camp));

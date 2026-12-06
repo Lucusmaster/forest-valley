@@ -117,6 +117,9 @@ export function addValleyRituals(scene, save, calmMotion) {
       const lantern = lanterns.reduce((oldest, next) => next.born < oldest.born ? next : oldest);
       lantern.born = t;
       lantern.point = point;
+      lantern.group.visible = true;
+      lantern.group.position.set((point?.x ?? x) + .8, (point?.y ?? height) + 1.5, point?.z ?? z);
+      lantern.materials.forEach(material => { material.opacity = .85; });
     },
     flash(px, pz, time) {
       const colony = colonies.find(item => Math.hypot(item.x - px, item.z - pz) < .2);

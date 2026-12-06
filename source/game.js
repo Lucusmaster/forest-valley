@@ -54,7 +54,7 @@ const noColliders = [];
 const blend = (rate, dt) => 1 - Math.exp(-rate * dt);
 const baseFov = 68;
 const focusShots = {
-  campfire: [-36.15, 26.05, 1.12, ...campPoints.fire, .76],
+  campfire: [-30.1, 29.8, 1.12, ...campPoints.fire, .76],
   lakeside: [lakePavilion.x - 1.76, lakePavilion.z + .9, 1.27, riverX(90), 88.4, .38],
 };
 const moves = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
@@ -1855,7 +1855,7 @@ export class ValleyGame {
       onTeleport: target => this.placeRealmPlayer(target),
     });
     this.veilTransition = Math.max(0, (this.veilTransition ?? 0) - dt * 1.5);
-    this.audio.setWaterVeil(Math.max(this.veilTransition, realmFx?.wet01 ?? 0));
+    this.audio.setWaterVeil(Math.max(this.veilTransition, realmFx?.wet01 ?? realmFx?.waterVeil01 ?? 0));
     const k = this.keys;
     let strafe =
         Number(k.has("KeyD") || k.has("ArrowRight")) -
@@ -1899,8 +1899,17 @@ export class ValleyGame {
         }
       }
     }
+    const updraftLiftY = inRealm ? (realmFx?.updraftLiftY ?? 0) : 0;
+    if (updraftLiftY > 0) {
+      this.grounded = false;
+      this.verticalSpeed = Math.max(this.verticalSpeed, updraftLiftY * 0.55);
+    }
     if (!this.grounded) {
-      this.verticalSpeed -= 14 * dt;
+      if (updraftLiftY > 0) {
+        this.verticalSpeed += (updraftLiftY - this.verticalSpeed) * Math.min(1, dt * 6);
+      } else {
+        this.verticalSpeed -= 14 * dt;
+      }
       this.feetY += this.verticalSpeed * dt;
       const floor = this.walkHeight(this.x, this.z);
       if (this.feetY <= floor) {
@@ -1953,6 +1962,11 @@ export class ValleyGame {
     const afterPose = this.updateGesture(dt, length > .01, eyeHeight);
     this.lean += (leanTarget - this.lean) * settle;
     this.pose(dt);
+    const shake = !comfort ? (realmFx?.cameraShake ?? 0) : 0;
+    if (shake > 0) {
+      this.scene.camera.position.x += Math.sin(this.time * 43) * shake;
+      this.scene.camera.position.y += Math.cos(this.time * 51) * shake * 0.7;
+    }
     afterPose?.();
     this.positionResidentNote();
     const spot = this.fishing.spot;

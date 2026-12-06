@@ -13,7 +13,7 @@ const group = (label, center, slots, height = 0) => ({ label, center, slots, hei
 const terraceZ = southPaths[0][1][1];
 const terraceX = z => (2.45 + riverX(z) - riverHalfWidth(z) - .32) / 2;
 export const SOCIAL_SEATS = Object.freeze({
-  "camp-fire": group("共坐篝火边", campPoints.seat, [[-35.85, 25.45, -1.75], [-35.55, 26.55, -2.30], [-35.65, 24.30, -1.25]], .42),
+  "camp-fire": group("共坐篝火边", campPoints.seat, [[-29.5, 29.3, -1.78], [-29.0, 30.65, -2.35], [-29.2, 28.05, -1.25]], .42),
   "lake-pavilion": group("在月湖亭共坐", [lakePavilion.x, lakePavilion.z + 1.15], [-.78, 0, .78].map(offset => [lakePavilion.x + offset, lakePavilion.z + 1.15, 0]), .30),
   "ridge-seat": group("在观景坡共坐", [seat.x, seat.z], [[seat.x - .68, seat.z, 0], [seat.x, seat.z, 0], [seat.x + .68, seat.z, 0]], .24),
   "waterfall-terrace": group("在观瀑台共坐", [terraceX(terraceZ), terraceZ], [-.72, .72].map(offset => [terraceX(terraceZ + offset), terraceZ + offset, -1.57]), .24),
@@ -172,7 +172,15 @@ export function playSharedEvent(event, peer, { scene, audio, time, listener, lis
 
 const preferencesKey = "xinyu-valley-multiplayer-v1";
 function preferences() {
-  try { return JSON.parse(sessionStorage.getItem(preferencesKey)) ?? {}; } catch { return {}; }
+  try {
+    const raw = localStorage.getItem(preferencesKey) ?? sessionStorage.getItem(preferencesKey);
+    return raw ? JSON.parse(raw) ?? {} : {};
+  } catch { return {}; }
+}
+function persistPreferences(prefs) {
+  const serialized = JSON.stringify(prefs);
+  try { localStorage.setItem(preferencesKey, serialized); } catch {}
+  try { sessionStorage.setItem(preferencesKey, serialized); } catch {}
 }
 const xyz = vector => [vector.x, vector.y, vector.z];
 
@@ -500,11 +508,28 @@ export function mountValleySocial(game, world) {
     section.innerHTML = `<div class="pause-head"><span>溪谷同行</span><small data-room-status></small></div>
       <div class="pause-pills"><button type="button" data-social-mode="on">溪谷同行</button><button type="button" data-social-mode="off">静享独处</button></div>
       <div class="social-settings"><label>同房暗号<input data-room maxlength="48" autocomplete="off"></label>
-      <label>旅人雅号<input data-name maxlength="16" autocomplete="off"></label><button type="button" data-apply>应用暗号与雅号</button></div>
+      <label>旅人雅号<input data-name maxlength="16" autocomplete="off" placeholder="溪谷旅人"></label><button type="button" data-apply>保存暗号与雅号</button></div>
+      <p class="muted-copy" data-save-feedback role="status" aria-live="polite" hidden></p>
       <div class="pause-pills social-palettes">${Object.values(TRAVELER_PALETTES).map(palette => `<button type="button" data-palette="${palette.id}">${palette.label}</button>`).join("")}</div>
       <div class="social-switches"><label><input type="checkbox" data-light-only>仅看光波不收文字</label><label><input type="checkbox" data-quiet>静默附近旅人</label></div>`;
     const roomInput = section.querySelector("[data-room]"), nameInput = section.querySelector("[data-name]");
+    const applyButton = section.querySelector("[data-apply]"), feedback = section.querySelector("[data-save-feedback]");
     const quiet = section.querySelector("[data-quiet]"), lightOnly = section.querySelector("[data-light-only]");
+    let feedbackTimer = 0;
+    const showSaved = message => {
+      window.clearTimeout(feedbackTimer);
+      feedback.textContent = message;
+      feedback.hidden = false;
+      applyButton.textContent = "已保存";
+      feedbackTimer = window.setTimeout(() => {
+        if (!section.isConnected) return;
+        applyButton.textContent = "保存暗号与雅号";
+      }, 1800);
+    };
+    const commitInputs = () => {
+      prefs.room = normalizeRoom(roomInput.value);
+      prefs.name = cleanChat(nameInput.value).slice(0, 16);
+    };
     const sync = () => {
       roomInput.value = prefs.room; nameInput.value = prefs.name;
       quiet.checked = prefs.quiet; lightOnly.checked = prefs.lightOnly;
@@ -520,27 +545,45 @@ export function mountValleySocial(game, world) {
       section.querySelectorAll("[data-palette]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.palette === prefs.paletteId)));
       section.querySelectorAll("[data-social-mode]").forEach(button => button.setAttribute("aria-pressed", String((button.dataset.socialMode === "on") === prefs.enabled)));
     };
-    const apply = () => {
+    const apply = (confirmText = "") => {
+      commitInputs();
       room.configure(prefs);
       avatar.setAppearance(appearance());
       closeInput();
       if (prefs.quiet || prefs.lightOnly) for (const id of bubbles.keys()) removeBubbles(id);
       room.tick(true);
-      try { sessionStorage.setItem(preferencesKey, JSON.stringify(prefs)); } catch {}
+      persistPreferences(prefs);
       sync();
+      if (confirmText) showSaved(confirmText);
+    };
+    const saveIdentity = () => {
+      commitInputs();
+      apply(`已保存：雅号「${prefs.name || "溪谷旅人"}」 · 暗号「${prefs.room}」`);
     };
     section.onclick = event => {
       const button = event.target.closest("button");
       if (!button) return;
-      if (button.hasAttribute("data-apply")) { prefs.room = normalizeRoom(roomInput.value); prefs.name = cleanChat(nameInput.value).slice(0, 16); }
+      if (button.hasAttribute("data-apply")) { saveIdentity(); return; }
       else if (button.dataset.socialMode) prefs.enabled = button.dataset.socialMode === "on";
       else if (button.dataset.palette) prefs.paletteId = button.dataset.palette;
       else return;
       apply();
     };
     section.onchange = event => {
-      if (event.target === quiet || event.target === lightOnly) { prefs.quiet = quiet.checked; prefs.lightOnly = lightOnly.checked; apply(); }
+      if (event.target === quiet || event.target === lightOnly) {
+        prefs.quiet = quiet.checked; prefs.lightOnly = lightOnly.checked; apply();
+      } else if (event.target === roomInput || event.target === nameInput) {
+        saveIdentity();
+      }
     };
+    for (const inputEl of [roomInput, nameInput]) {
+      inputEl.addEventListener("keydown", event => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          saveIdentity();
+        }
+      });
+    }
     sync();
   }
 

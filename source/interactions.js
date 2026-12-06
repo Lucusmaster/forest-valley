@@ -154,8 +154,9 @@ export function createInteractions() {
         if (g.social) return g.social.startSeat("ridge-seat");
         g.sitting = true; g.ridgeSeatAt = g.time;
       } })
-    .register({ id: "sky-lantern", label: "放一盏天灯", icon: "lantern", anchor: () => at(skyLanternPoint, 1.1), priority: 53,
-      match: g => facing(g, skyLanternPoint.x, skyLanternPoint.z, skyLanternPoint.radius, .32),
+    .register({ id: "sky-lantern", label: "放一盏天灯", icon: "lantern", anchor: () => at(skyLanternPoint, 1.1), priority: 72,
+      match: g => Math.hypot(g.x - skyLanternPoint.x, g.z - skyLanternPoint.z) < 1.85 ||
+        facing(g, skyLanternPoint.x, skyLanternPoint.z, skyLanternPoint.radius, .22),
       run: g => g.onSkyLantern?.() })
     .register({ id: "mushroom", label: "轻触点亮发光菌", icon: "sparkle", priority: 37,
       nearby: g => unlitMushrooms(g).map(point => at(point, .53)),

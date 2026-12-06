@@ -889,7 +889,7 @@ dialog.wide #dialog-body { display: flex; flex-direction: column; min-height: 0;
   box-shadow: var(--glass-highlight), var(--glass-shadow);
   border-radius: 999px;
 }
-#hint { bottom: max(22px, env(safe-area-inset-bottom)); }
+#hint { bottom: max(148px, calc(env(safe-area-inset-bottom) + 148px)); }
 #hint:empty { display: none; }
 #cursor-hint { bottom: max(70px, calc(env(safe-area-inset-bottom) + 47px)); }
 

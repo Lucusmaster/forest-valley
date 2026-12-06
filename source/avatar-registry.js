@@ -1,8 +1,23 @@
-import { Group } from "three";
+import { Group, Vector3 } from "three";
 import { createTravelerAvatar } from "./traveler-avatar.js";
+import { createTravelerAvatarV2 } from "./traveler-avatar-v2.js";
 
-export const DEFAULT_AVATAR_MODEL = "lantern-traveler-v1";
+export const FALLBACK_AVATAR_MODEL = "lantern-traveler-v1";
+export const DEFAULT_AVATAR_MODEL = "lantern-traveler-v2";
 const modes = new Set(["world", "first-person-lower", "hidden"]);
+
+let cachedTravelerV2Models = null;
+if (typeof window !== "undefined") {
+  import("./model-kit.js")
+    .then(({ onModelsReady }) => {
+      onModelsReady(({ scenes }) => {
+        if (scenes?.traveler_v2_cloak || scenes?.traveler_v2_hood || scenes?.traveler_v2_lantern) {
+          cachedTravelerV2Models = scenes;
+        }
+      });
+    })
+    .catch(() => {});
+}
 
 function lanternTraveler(options) {
   const traveler = createTravelerAvatar({ ...options, palette: options.paletteId });
@@ -13,15 +28,46 @@ function lanternTraveler(options) {
   };
 }
 
+function lanternTravelerV2(options) {
+  const traveler = createTravelerAvatarV2({
+    appearance: options,
+    tier: options.tier,
+    models: options.models ?? cachedTravelerV2Models,
+  });
+  return {
+    ...traveler,
+    setLitState: traveler.setLit,
+    setFirstPersonVisibility: traveler.setVisibilityMode,
+    setOpacity(value) {
+      traveler.root.traverse(part => {
+        if (!part.isMesh || !part.material || part.userData?.updateShadow) return;
+        const materials = Array.isArray(part.material) ? part.material : [part.material];
+        for (const mat of materials) {
+          mat.opacity = value;
+          mat.transparent = value < 0.995;
+          mat.depthWrite = !mat.transparent;
+        }
+      });
+    },
+    triggerCall: () => traveler.triggerChime(),
+    getHeadAnchor: (target = new Vector3()) => traveler.root.localToWorld(target.set(0, 1.78, 0)),
+    getLanternAnchor: (target = new Vector3()) => traveler.root.localToWorld(target.set(0.43, 1.0, -0.39)),
+  };
+}
+
 export class AvatarRegistry {
-  #models = new Map([[DEFAULT_AVATAR_MODEL, lanternTraveler]]);
+  #models = new Map([
+    [FALLBACK_AVATAR_MODEL, lanternTraveler],
+    [DEFAULT_AVATAR_MODEL, lanternTravelerV2],
+  ]);
 
   registerAvatarModel(id, factory) {
     if (typeof id !== "string" || !id || typeof factory !== "function") throw new TypeError("Invalid avatar model");
     this.#models.set(id, factory);
     return () => {
       if (this.#models.get(id) !== factory) return;
-      if (id === DEFAULT_AVATAR_MODEL) this.#models.set(id, lanternTraveler);
+      if (id === DEFAULT_AVATAR_MODEL) this.#models.set(id, lanternTravelerV2);
+      else if (id === FALLBACK_AVATAR_MODEL) this.#models.set(id, lanternTraveler);
       else this.#models.delete(id);
     };
   }
@@ -76,3 +122,4 @@ export class AvatarRegistry {
 
 export const avatarRegistry = new AvatarRegistry();
 export const registerAvatarModel = avatarRegistry.registerAvatarModel.bind(avatarRegistry);
+registerAvatarModel("lantern-traveler-v2", lanternTravelerV2);

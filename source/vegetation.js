@@ -4,6 +4,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { bridgeDeck, clamp, onFishingDeck, paths, southStart, tarotStandClearance, trailMoments } from "./terrain.js";
 import { gardenClearance, gardenSightClearance } from "./garden-artistry.js";
 import { corridorArtClearance } from "./garden-corridor.js";
+import { campPoints, warmTeapotPoint } from "./forage-camp.js";
 import { flowerPatches } from "./ground-habitats.js";
 import grassMaskURL from "./meadow-masks.webp";
 
@@ -432,6 +433,9 @@ export function addVegetation(
     if (tarotStandClearance(x, z, 3.2) || gardenClearance(x, z, 1.4) ||
       corridorArtClearance(x, z, 1.4) || gardenSightClearance(x, z, .75)) return false;
     if (realmClearance(x, z) || Math.hypot(x - spawn.x, z - spawn.z) < 7.7 || nearPath(x, z) < 3.2) return false;
+    if (Math.hypot(x - campPoints.fire[0], z - campPoints.fire[1]) < 5.6 ||
+      [campPoints.seat, campPoints.craft, campPoints.hanging, campPoints.feeder, [warmTeapotPoint.x, warmTeapotPoint.z]]
+        .some(([cx, cz]) => Math.hypot(x - cx, z - cz) < 2.6)) return false;
     if (bankDistance(x, z) < 2.3 || viewpoint < 11 || (viewpoint < 55 && alignment > 0.81)) return false;
     if ([entranceTree, riverTree, shoreTree].some((tree) => Math.hypot(x - tree.x, z - tree.z) < 4.3)) return false;
     if (Math.abs(ground(x + 0.65, z) - ground(x - 0.65, z)) > 1.14 ||
@@ -815,6 +819,9 @@ export function addVegetation(
     return vistaCrest || gardenClearance(x, z, padding) || corridorArtClearance(x, z, .85) ||
       bridgeDeck(x, z) !== null || onFishingDeck(x, z) ||
       Math.hypot(x - seat.x, z - seat.z) < 2.4 ||
+      Math.hypot(x - campPoints.fire[0], z - campPoints.fire[1]) < (tallPlants ? 2.1 : 1.35) ||
+      [campPoints.seat, campPoints.craft, campPoints.hanging, campPoints.feeder, [warmTeapotPoint.x, warmTeapotPoint.z]]
+        .some(([cx, cz]) => Math.hypot(x - cx, z - cz) < (tallPlants ? 1.25 : .78)) ||
       (tallPlants && tarotStandClearance(x, z, .55));
   }
 

@@ -1357,24 +1357,47 @@ function skyLantern() {
   const owner = game;
   owner.pause(true, true);
   openModal("sky-lantern", "放一盏天灯", '<form class="paper-ritual"><label for="sky-lantern-text">留白，或写一句给自己</label><textarea id="sky-lantern-text" rows="2" maxlength="60" autocomplete="off"></textarea><p class="muted-copy">这句话会随灯放走，仅在打开这张纸时可见。</p><button type="submit" class="primary">点亮放飞</button></form>');
-  body.querySelector("form").onsubmit = event => {
+  const form = body.querySelector("form");
+  const textarea = form.querySelector("textarea");
+  textarea.addEventListener("keydown", event => {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
+  form.onsubmit = event => {
     event.preventDefault();
-    const form = event.currentTarget;
     const button = form.querySelector("button");
     if (owner !== game || button.disabled) return;
     button.disabled = true;
     button.textContent = "正在折灯…";
-    form.querySelector("textarea").readOnly = true;
-    const animation = form.animate([
-      { transform: "scale(1)", opacity: 1 },
-      { transform: "scale(.94)", opacity: .55, offset: .55 },
-      { transform: "scale(.98)", opacity: .9 }
-    ], { duration: owner.reduceMotion.matches ? 0 : 500, easing: "ease-in-out" });
-    void animation.finished.then(() => {
-      if (owner !== game || modal !== "sky-lantern" || !form.isConnected || !button.disabled) return;
+    textarea.readOnly = true;
+    let done = false;
+    let fallbackTimer = 0;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(fallbackTimer);
+      if (owner !== game || modal !== "sky-lantern") return;
       dismiss();
       owner.sendSkyLantern();
-    });
+    };
+    const duration = owner.reduceMotion?.matches ? 0 : 500;
+    if (duration === 0 || typeof form.animate !== "function") {
+      finish();
+      return;
+    }
+    fallbackTimer = window.setTimeout(finish, duration + 120);
+    try {
+      const animation = form.animate([
+        { transform: "scale(1)", opacity: 1 },
+        { transform: "scale(.94)", opacity: .55, offset: .55 },
+        { transform: "scale(.98)", opacity: .9 }
+      ], { duration, easing: "ease-in-out" });
+      void animation.finished.then(finish, finish);
+    } catch {
+      finish();
+    }
   };
   appendButton("继续探索", dismiss);
 }

@@ -110,8 +110,8 @@ export const residentShelters = {
   fox: [residents.fox.x - 2.7, residents.fox.z - 1.25],
   otter: [residents.otter.x - 2.15, residents.otter.z + 1.1],
 };
-const fireCircle = [[-33.8,22.65], [-31.7,24.4], [-35.5,26.4]];
-const nearFire = [[-33.8,23.45], [-32.55,24.5], [-35.06,25.96]];
+const fireCircle = [[-27.0, 26.5], [-24.9, 28.4], [-28.8, 30.5]];
+const nearFire = [[-27.0, 27.2], [-25.7, 28.5], [-28.4, 29.9]];
 const residentsById = Object.entries(residents);
 
 function carveShelters(scene, tracked, sphere) {

@@ -21,6 +21,9 @@ import rockBoulderCURL from "./models/rock_boulder_c.glb";
 import fallenLogURL from "./models/fallen_log.glb";
 import treeStumpURL from "./models/tree_stump.glb";
 import lanternURL from "./models/lantern.glb";
+import travelerV2CloakURL from "./models/traveler_v2_cloak.glb";
+import travelerV2HoodURL from "./models/traveler_v2_hood.glb";
+import travelerV2LanternURL from "./models/traveler_v2_lantern.glb";
 
 const ASSET_URLS = {
   heron: heronURL,
@@ -43,6 +46,9 @@ const ASSET_URLS = {
   fallenLog: fallenLogURL,
   treeStump: treeStumpURL,
   lantern: lanternURL,
+  traveler_v2_cloak: travelerV2CloakURL,
+  traveler_v2_hood: travelerV2HoodURL,
+  traveler_v2_lantern: travelerV2LanternURL,
 };
 
 let cache = null;
