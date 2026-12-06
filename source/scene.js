@@ -1716,8 +1716,9 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     grade.setSunScreen(sunNdc.x * 0.5 + 0.5, sunNdc.y * 0.5 + 0.5, scatter);
   }
 
-  const shadowAmortizer = new StaticShadowAmortizer({ sunDeltaThresholdRad: 0.012, camMoveThresholdM: 12.0, minIntervalMs: 320 });
-  const drsGovernor = new GenshinDrsGovernor({ targetFps: 58, minScale: 0.72, maxScale: 1.0 });
+  const shadowAmortizer = new StaticShadowAmortizer({ sunAngleDeltaRad: 0.012, focusMoveThreshold: 8.0, maxIdleFrames: 20 });
+  const drsGovernor = new GenshinDrsGovernor({ targetMs: 1000 / 58, minScale: 0.72, maxScale: 1.0 });
+  let lastDrsScale = 1.0;
   const openWorldStreamer = new OpenWorldChunkStreamer({ nearRadius: 68, midRadius: 140, farRadius: 260, maxTransitionsPerFrame: 3 });
   const farGroves = [
     { id: "grove-nw", cx: -88, cz: -72, color: 0x3b5848 },
@@ -1747,8 +1748,8 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     const sunAngleRad = Math.atan2(sunDir.y, sunDir.x);
     const shouldBake = shadowAmortizer.applyToRenderer(renderer, {
       sunAngleRad,
-      camPos: camera.position,
-      nowMs: performance.now(),
+      focusX: camera.position.x,
+      focusZ: camera.position.z,
     });
     if (shouldBake) tightShadow.update(camera.position, sunDir, renderer);
   }
@@ -1757,13 +1758,16 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     socialWorld?.update(t, dt, speed, captureInProgress);
     if (resolution.update(frameMs, qualityMode === "auto", targetDpr)) resizeResolution(resolution.pixelRatio(targetDpr));
     if (qualityMode === "auto" && frameMs > 0 && frameMs < 200) {
-      const drsRes = drsGovernor.update(frameMs);
-      if (drsRes.changed) grade.setQualityScale(drsRes.scale);
+      const scale = drsGovernor.sample(frameMs);
+      if (scale !== lastDrsScale) {
+        grade.setQualityScale(scale);
+        lastDrsScale = scale;
+      }
     }
     const streamChanges = openWorldStreamer.update(camera.position.x, camera.position.z);
     for (const ch of streamChanges) {
       const node = chunkNodeMap.get(ch.id);
-      if (node) applyChunkTierToSceneNode(node, ch.tier);
+      if (node) applyChunkTierToSceneNode(node, ch.nextTier);
     }
     if (deferredEnabled && dt > 0) {
       const loaded = streamer.update(camera.position.x, camera.position.z);
