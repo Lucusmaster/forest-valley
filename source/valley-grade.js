@@ -130,6 +130,25 @@ const output = `
     vec2 edge = vUv - vec2(0.5, 0.48);
     color *= 1.0 - smoothstep(0.11, 0.5, dot(edge, edge)) * 0.085;
 
+    // Photoreal cinema pass: subtle periphery dispersion, micro-contact AO & AgX highlight rolloff
+    vec2 radial = vUv - 0.5;
+    float ca = dot(radial, radial) * 0.0022;
+    color.r = mix(color.r, max(texture2D(frame, clamp(vUv + radial * ca, 0.001, 0.999)).r, 0.0), 0.42);
+    color.b = mix(color.b, max(texture2D(frame, clamp(vUv - radial * ca, 0.001, 0.999)).b, 0.0), 0.42);
+    float lumaLocal = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    vec3 nbAvg = 0.25 * (
+      max(texture2D(frame, vUv + vec2(0.0, uFramePixel.y)).rgb, vec3(0.0)) +
+      max(texture2D(frame, vUv - vec2(0.0, uFramePixel.y)).rgb, vec3(0.0)) +
+      max(texture2D(frame, vUv + vec2(uFramePixel.x, 0.0)).rgb, vec3(0.0)) +
+      max(texture2D(frame, vUv - vec2(uFramePixel.x, 0.0)).rgb, vec3(0.0))
+    );
+    float avgNeighbor = dot(nbAvg, vec3(0.2126, 0.7152, 0.0722));
+    float microAo = clamp(1.0 - max(0.0, avgNeighbor - lumaLocal) * 1.15, 0.78, 1.0);
+    color *= microAo;
+    float peakC = max(color.r, max(color.g, color.b));
+    float desat = smoothstep(0.75, 2.4, peakC) * 0.36;
+    color = mix(color, vec3(lumaLocal), desat);
+
     gl_FragColor = vec4(color, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

@@ -4,7 +4,8 @@ import { createHeldInstrument } from "./held-instrument.js";
 import { createCardInspector } from "./card-inspector.js";
 import { createTarotCards } from "./tarot-card.js";
 import { ValleyWeather, getWeatherProfile } from "./weather.js";
-import { createAtmosphereController } from "./atmosphere.js";
+import { ATMOSPHERE_PRESETS, createAtmosphereController } from "./atmosphere.js";
+import { createTightShadowTracker, createSunlitDustMotes, AutoExposureController } from "./overworld-photoreal-fx.js";
 import { addValleyWeatherFX } from "./valley-weather-fx.js";
 import { createValleyEnvironment } from "./valley-ibl.js";
 import { detectDeviceProfile, qualityDpr } from "./device-profile.js";
@@ -180,27 +181,20 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   sun.position.copy(sun.target.position).addScaledVector(atmosphere.uniforms.uSunDirection.value, 112);
   sun.castShadow = true;
   const shadowSize = deviceProfile.shadowSize;
-  const shadowSpan = mobile || deviceProfile.isLowEnd ? 62 : 52;
+  const shadowSpan = mobile || deviceProfile.isLowEnd ? 34 : 28;
   sun.castShadow = !deviceProfile.isSoftwareGL;
   sun.shadow.mapSize.set(shadowSize, shadowSize);
-  Object.assign(sun.shadow.camera, {
-    left: -shadowSpan,
-    right: shadowSpan,
-    top: shadowSpan + 2,
-    bottom: -(shadowSpan + 2),
-    near: 1,
-    far: 205,
-  });
-  sun.shadow.bias = -0.00016;
-  sun.shadow.normalBias = 0.032;
+  const tightShadow = createTightShadowTracker(sun, { shadowSpan, mapSize: shadowSize });
+  const autoExposure = new AutoExposureController({ baseExposure: 1.04 });
+  const sunlitDust = createSunlitDustMotes(mobile ? 120 : 260);
   const skyBounce = new T.DirectionalLight(
     atmosphere.lights.bounceColor.getHex(),
     atmosphere.lights.bounceIntensity,
   );
   skyBounce.position.set(-31, 25, 34);
-  scene.add(hemi, sun, sun.target, skyBounce);
+  scene.add(hemi, sun, sun.target, skyBounce, sunlitDust.points);
   const valleyEnv = createValleyEnvironment(renderer, tracked);
-  valleyEnv.apply(scene, atmosphere.getPresetId(), 0.52);
+  valleyEnv.apply(scene, atmosphere.getPresetId(), ATMOSPHERE_PRESETS[atmosphere.getPresetId()]?.iblIntensity ?? 0.85);
 
   const textureLoader = new T.TextureLoader();
   function tiledTexture(url) {
@@ -1648,10 +1642,13 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     atmosphere.uniforms.uFogColor.value.copy(scene.fog.color);
     scene.fog.density = L.fogDensity * smoothFogMul;
     scene.background.copy(scene.fog.color);
-    renderer.toneMappingExposure = L.exposure * (1.0 - atmosphere.uniforms.uCloudDarkness.value * 0.06);
-    const envBase = atmosphere.getPresetId() === "twilight" ? 0.40 : 0.54;
-    const envStrength = envBase * (0.42 + 0.58 * atmosphere.uniforms.uWeatherClear.value) + flash * 0.35;
+    const sunClear = atmosphere.uniforms.uWeatherClear.value * (1 - atmosphere.uniforms.uStarStrength.value * 0.85);
+    const adaptedExposure = autoExposure.update(0.016, 1 - sunClear * 0.35, L.sunIntensity);
+    renderer.toneMappingExposure = L.exposure * (adaptedExposure / 1.04) * (1.0 - atmosphere.uniforms.uCloudDarkness.value * 0.06);
+    const envBase = ATMOSPHERE_PRESETS[atmosphere.getPresetId()]?.iblIntensity ?? (atmosphere.getPresetId() === "twilight" ? 0.78 : 0.85);
+    const envStrength = envBase * (0.48 + 0.52 * atmosphere.uniforms.uWeatherClear.value) + flash * 0.35;
     valleyEnv.apply(scene, atmosphere.getPresetId(), envStrength);
+    if (surfaces?.photoUniforms) surfaces.photoUniforms.uSunClear.value = sunClear;
 
     const curSunDir = atmosphere.uniforms.uSunDirection.value;
 
@@ -1674,25 +1671,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   const worldUp = new T.Vector3(0, 1, 0);
   function followShadow(t) {
     if (!sun.castShadow) return;
-    const { x, z } = camera.position;
-    const direction = atmosphere.uniforms.uSunDirection.value;
-    const moved = Math.hypot(x - shadowCenter.x, z - shadowCenter.z) > shadowMoveStep;
-    const turned = direction.distanceToSquared(lastSunDir) > .00018 && t - lastShadowAt > .35;
-    if (!moved && !turned && !renderer.shadowMap.needsUpdate) return;
-    if (moved) shadowCenter.set(x, 2, z);
-    lastSunDir.copy(direction);
-    lastShadowAt = t;
-    shadowRight.crossVectors(worldUp, direction).normalize();
-    shadowUp.crossVectors(direction, shadowRight).normalize();
-    const snap = (axis, size) => {
-      const projected = shadowCenter.dot(axis);
-      return Math.round(projected / size) * size - projected;
-    };
-    sun.target.position.copy(shadowCenter)
-      .addScaledVector(shadowRight, snap(shadowRight, (shadowSpan * 2) / shadowSize))
-      .addScaledVector(shadowUp, snap(shadowUp, ((shadowSpan + 2) * 2) / shadowSize));
-    sun.position.copy(sun.target.position).addScaledVector(direction, 112);
-    renderer.shadowMap.needsUpdate = true;
+    tightShadow.update(camera.position, atmosphere.uniforms.uSunDirection.value, renderer);
   }
 
   function render(t, dt, speed = 0, frameMs = dt * 1000) {
@@ -1753,6 +1732,12 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     moteTime.value = calmMotion.matches ? 0 : t;
     vegetation.update(t, camera.position, speed, weather.current === "wind" ? 2.3 : 1);
     surfaces.update(t, dt);
+    sunlitDust.update(
+      calmMotion.matches ? 0 : t,
+      camera.position,
+      atmosphere.lights.sunColor.getHex(),
+      atmosphere.uniforms.uWeatherClear.value * (1 - atmosphere.uniforms.uStarStrength.value),
+    );
     musicAttraction.value += (musicTarget - musicAttraction.value) * (1 - Math.exp(-dt * 1.6));
     if (camera.position.z <= southStart) ecology?.update(t, camera, speed, musicAttraction.value);
     if (streamer.isActiveForUpdate("bamboo-gorge")) updateWetland?.(t);

@@ -1,8 +1,9 @@
 import { Color, Vector3 } from "three";
+import { applyPhotorealAtmosphere } from "./atmosphere-photoreal.js";
 
 export const ATMOSPHERE_ORDER = ["morning", "day", "dusk", "twilight"];
 
-export const ATMOSPHERE_PRESETS = {
+export const ATMOSPHERE_PRESETS = applyPhotorealAtmosphere({
   morning: {
     id: "morning",
     name: "晨雾微光",
@@ -139,7 +140,7 @@ export const ATMOSPHERE_PRESETS = {
     lampScale: 1.75,
     fireflyStrength: 1.0,
   },
-};
+});
 
 function vec3From(arr) {
   return new Vector3(arr[0], arr[1], arr[2]);

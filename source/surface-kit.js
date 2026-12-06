@@ -1,6 +1,7 @@
 import { skyHeading, skyShader, sunDirection } from "./valley-sky.js";
 import { lakeStillness, moonLakeZ, riverEnd, riverStart, waterLevel, waterfalls, worldEdge } from "./terrain.js";
 import { waterfallFoot } from "./ravine.js";
+import { injectPhotorealForestSurface } from "./overworld-photoreal-fx.js";
 
 // The local moss and slate tiles are complemented by procedural grain for wood and bark.
 export function createSurfaceKit(
@@ -529,6 +530,14 @@ export function createSurfaceKit(
       .replace("#include <roughnessmap_fragment>",
         "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .40, valleyWetness * .82);");
   };
+  const photoUniforms = {
+    uPhotoTime: { value: 0 },
+    uSunClear: { value: 1.0 },
+    uWaterLevelY: { value: 0.02 },
+  };
+  injectPhotorealForestSurface(groundMaterial, photoUniforms);
+  injectPhotorealForestSurface(rockMaterial, photoUniforms);
+  injectPhotorealForestSurface(woodMaterial, photoUniforms);
   const barkMaterial = textured(barkMap, {
     color: 0xb4aca0,
     normalStrength: .85,
@@ -1163,6 +1172,7 @@ export function createSurfaceKit(
     skipStoneMesh.position.set(skipState.sx, 0.14, skipState.sz);
   }
   function update(t, dt) {
+    photoUniforms.uPhotoTime.value = t;
     time.value = t;
     if (skipState.active && dt > 0) {
       skipState.age += dt;
@@ -1217,6 +1227,7 @@ export function createSurfaceKit(
   }
   return {
     groundMaterial,
+    photoUniforms,
     frost,
     updateClimate,
     surfaceState: () => ({ wetness:wetness.value, frost:frost.value }),
