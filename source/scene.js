@@ -46,6 +46,7 @@ import { createValleyGrade } from "./valley-grade.js";
 import { addWetland } from "./wetland.js";
 import { addEcology } from "./ecology.js";
 import { onModelsReady, preloadModels } from "./model-kit.js";
+import { setTravelerV2Models } from "./avatar-registry.js";
 import { skyHeading, skyShader, createFarRidges } from "./valley-sky.js";
 import {
   clamp,
@@ -905,6 +906,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   }
   loadModels(({ scenes, geo }) => {
     if (disposed) return;
+    setTravelerV2Models(scenes);
     const swapBatch = (key, nextGeo) => {
       const mesh = batchMeshes.get(key);
       if (!mesh) return;

@@ -7,16 +7,10 @@ export const DEFAULT_AVATAR_MODEL = "lantern-traveler-v2";
 const modes = new Set(["world", "first-person-lower", "hidden"]);
 
 let cachedTravelerV2Models = null;
-if (typeof window !== "undefined") {
-  import("./model-kit.js")
-    .then(({ onModelsReady }) => {
-      onModelsReady(({ scenes }) => {
-        if (scenes?.traveler_v2_cloak || scenes?.traveler_v2_hood || scenes?.traveler_v2_lantern) {
-          cachedTravelerV2Models = scenes;
-        }
-      });
-    })
-    .catch(() => {});
+export function setTravelerV2Models(scenes) {
+  if (scenes?.traveler_v2_cloak || scenes?.traveler_v2_hood || scenes?.traveler_v2_lantern) {
+    cachedTravelerV2Models = scenes;
+  }
 }
 
 function lanternTraveler(options) {
@@ -32,6 +26,7 @@ function lanternTravelerV2(options) {
   const traveler = createTravelerAvatarV2({
     appearance: options,
     tier: options.tier,
+    lit: options.lit,
     models: options.models ?? cachedTravelerV2Models,
   });
   return {

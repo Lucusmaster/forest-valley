@@ -136,8 +136,8 @@ export function createSecretRealmSystem({
   const skylightDir = new T.DirectionalLight(0xe4f6ff, 1.45);
   skylightDir.position.set(14, 38, 18);
   realmGroup.add(skylightDir);
-  const towerGlowLight = new T.PointLight(0x38d9f5, 2.8, 52);
-  towerGlowLight.position.set(0, 10.5, 0);
+  const towerGlowLight = new T.DirectionalLight(0x38d9f5, 0.85);
+  towerGlowLight.position.set(0, 14, 10);
   realmGroup.add(towerGlowLight);
 
   // --- Materials ---
@@ -356,9 +356,9 @@ export function createSecretRealmSystem({
     const padRing = new T.Mesh(new T.RingGeometry(1.6, 2.2, 24), glowGoldMat);
     padRing.rotation.x = -Math.PI / 2;
     padRing.position.y = 0.08;
-    const warmLight = new T.PointLight(0xffb457, 1.6, 10);
-    warmLight.position.y = 2.2;
-    archGroup.add(arch, padRing, warmLight);
+    const warmLantern = new T.Mesh(new T.OctahedronGeometry(0.28, 0), glowGoldMat);
+    warmLantern.position.y = 2.2;
+    archGroup.add(arch, padRing, warmLantern);
     realmGroup.add(archGroup);
   });
 

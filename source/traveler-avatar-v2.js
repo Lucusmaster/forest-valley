@@ -37,6 +37,7 @@ export function createTravelerAvatarV2({
   appearance = {},
   tier = "standard",
   models = null, // Optional preloaded GLB map from model-kit.js
+  lit: initialLit = true,
   seed = 0.42,
 } = {}) {
   const root = new T.Group();
@@ -55,7 +56,7 @@ export function createTravelerAvatarV2({
     uSitBlend: { value: 0 },
     uLowerOnly: { value: 0 },
     uBlink01: { value: 0 },
-    uUnlitMix: { value: 0 },
+    uUnlitMix: { value: initialLit ? 0 : 1 },
     uRimTint: { value: new T.Color(pal.rim) },
   };
 
@@ -70,6 +71,7 @@ export function createTravelerAvatarV2({
     }),
     sharedUniforms,
   );
+  travelerMat.userData.travelerUniforms = sharedUniforms;
 
   // 1. Cloak & Capelet (Sculpted GLB or procedural pleated fallback)
   let cloakObj;
@@ -96,6 +98,7 @@ export function createTravelerAvatarV2({
 
   // 2. Sculpted Hood Pivot & Eyes
   const hoodPivot = new T.Group();
+  hoodPivot.name = "traveler-hood-pivot";
   hoodPivot.position.set(0, 1.44, 0);
   bodyGroup.add(hoodPivot);
 
@@ -151,6 +154,7 @@ export function createTravelerAvatarV2({
 
   // 3. Staff Arm Pivot + Pagoda Lantern with Candle Flicker
   const armPivot = new T.Group();
+  armPivot.name = "traveler-lantern-arm";
   armPivot.position.set(0.35, 1.18, -0.06);
   bodyGroup.add(armPivot);
 
@@ -200,6 +204,8 @@ export function createTravelerAvatarV2({
   let chimeTimer = 0;
   let waveTimer = 0;
   let viewMode = "world";
+  let isLit = Boolean(initialLit);
+  let unlitMix = isLit ? 0 : 1;
 
   return {
     root,
@@ -214,9 +220,11 @@ export function createTravelerAvatarV2({
       sharedUniforms.uLowerOnly.value = mode === "first-person-lower" ? 1 : 0;
       hoodPivot.visible = mode === "world";
       armPivot.visible = mode === "world";
+      cloakObj.visible = mode === "world";
+      bootsMesh.visible = mode === "world";
     },
     setLit(lit = true) {
-      sharedUniforms.uUnlitMix.value = lit ? 0 : 1;
+      isLit = Boolean(lit);
     },
     triggerChime() {
       chimeTimer = 1.15;
@@ -237,8 +245,14 @@ export function createTravelerAvatarV2({
 
       // First-person-lower visibility gating
       if (viewMode === "first-person-lower") {
-        root.visible = sitting || (state.pitch ?? 0) < -0.45;
+        const showLower = sitting || (state.pitch ?? 0) < -0.45;
+        cloakObj.visible = showLower;
+        bootsMesh.visible = showLower;
       }
+
+      // Smooth lit/unlit transition
+      unlitMix += (Number(!isLit) - unlitMix) * (1 - Math.exp(-Math.max(0, dt) * 10));
+      sharedUniforms.uUnlitMix.value = unlitMix;
 
       // Uniforms for cloth-wave & blinking eyes
       sharedUniforms.uTime.value = time;
