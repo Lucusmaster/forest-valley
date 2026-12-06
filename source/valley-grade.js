@@ -15,53 +15,13 @@ import {
   WebGLRenderTarget,
 } from "three";
 import { createValleyGtaoMaterial } from "./valley-gtao-pass.js";
+import { createKawaseDownsampleMaterial, createKawaseUpsampleMaterial } from "./valley-bloom-kawase.js";
 
 const fullscreen = `
   varying vec2 vUv;
   void main() {
     vUv = position.xy * 0.5 + 0.5;
     gl_Position = vec4(position.xy, 0.0, 1.0);
-  }
-`;
-
-const extraction = `
-  uniform sampler2D frame;
-  uniform vec2 pixel;
-  uniform float threshold;
-  varying vec2 vUv;
-
-  vec3 lightOnly(vec2 uv) {
-    vec3 color = max(texture2D(frame, uv).rgb, vec3(0.0));
-    float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
-    float peak = max(color.r, max(color.g, color.b));
-    // Use part of the peak to keep a saturated amber filament visible.
-    float strength = mix(luma, peak, 0.5);
-    return color * smoothstep(threshold, threshold + 0.42, strength);
-  }
-
-  void main() {
-    vec2 offset = pixel * 0.27;
-    vec3 lights = lightOnly(vUv) * 0.24;
-    lights += lightOnly(vUv + vec2(-offset.x, -offset.y)) * 0.19;
-    lights += lightOnly(vUv + vec2(offset.x, -offset.y)) * 0.19;
-    lights += lightOnly(vUv + vec2(-offset.x, offset.y)) * 0.19;
-    lights += lightOnly(vUv + vec2(offset.x, offset.y)) * 0.19;
-    gl_FragColor = vec4(lights, 1.0);
-  }
-`;
-
-const blur = `
-  uniform sampler2D highlights;
-  uniform vec2 axis;
-  varying vec2 vUv;
-
-  void main() {
-    vec3 glow = texture2D(highlights, vUv).rgb * 0.227027;
-    glow += texture2D(highlights, vUv - axis * 1.384615).rgb * 0.316216;
-    glow += texture2D(highlights, vUv + axis * 1.384615).rgb * 0.316216;
-    glow += texture2D(highlights, vUv - axis * 3.230769).rgb * 0.070270;
-    glow += texture2D(highlights, vUv + axis * 3.230769).rgb * 0.070270;
-    gl_FragColor = vec4(glow, 1.0);
   }
 `;
 
@@ -191,8 +151,8 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
   const glow = new WebGLRenderTarget(1, 1, { type, depthBuffer: false });
   const blurBuffer = new WebGLRenderTarget(1, 1, { type, depthBuffer: false });
   const pixel = new Vector2();
+  const halfPixel = new Vector2();
   const framePixel = new Vector2(1 / 1280, 1 / 720);
-  const axis = new Vector2();
   const sunScreen = new Vector2(0.5, 0.5);
   const sunScatter = { value: 0 };
   const bloomScale = { value: 1 };
@@ -203,15 +163,11 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
   let lastWidth = 1;
   let lastHeight = 1;
 
-  const extract = pass(extraction, {
-    frame: { value: sceneFrame.texture },
-    pixel: { value: pixel },
-    threshold: { value: hdr ? 0.82 : 0.71 },
-  });
-  const smooth = pass(blur, {
-    highlights: { value: glow.texture },
-    axis: { value: axis },
-  });
+  const kawaseDown = createKawaseDownsampleMaterial();
+  kawaseDown.blending = NoBlending;
+  kawaseDown.uniforms.uThreshold.value = hdr ? 0.82 : 0.71;
+  const kawaseUp = createKawaseUpsampleMaterial();
+  kawaseUp.blending = NoBlending;
   const composite = pass(output, {
     frame: { value: sceneFrame.texture },
     highlights: { value: glow.texture },
@@ -228,7 +184,7 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
   }, true);
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
-  const triangle = new Mesh(geometry, extract);
+  const triangle = new Mesh(geometry, kawaseDown);
   triangle.frustumCulled = false;
   const screen = new Scene();
   screen.add(triangle);
@@ -262,9 +218,12 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
     );
     const w = Math.max(1, Math.round(width * glowScale));
     const h = Math.max(1, Math.round(height * glowScale));
+    const w2 = Math.max(1, Math.round(w * 0.5));
+    const h2 = Math.max(1, Math.round(h * 0.5));
     glow.setSize(w, h);
-    blurBuffer.setSize(w, h);
-    pixel.set(1 / w, 1 / h);
+    blurBuffer.setSize(w2, h2);
+    pixel.set(0.5 / w, 0.5 / h);
+    halfPixel.set(0.5 / w2, 0.5 / h2);
   }
 
   return {
@@ -294,19 +253,22 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
           draw(gtaoPass, gtaoFrame);
           activeFrameTex = gtaoFrame.texture;
         }
-        extract.uniforms.frame.value = activeFrameTex;
         composite.uniforms.frame.value = activeFrameTex;
 
         if (bloomEnabled) {
-          draw(extract, glow);
+          kawaseDown.uniforms.tInput.value = activeFrameTex;
+          kawaseDown.uniforms.uHalfPixel.value.copy(pixel);
+          kawaseDown.uniforms.uFirstPass.value = 1.0;
+          draw(kawaseDown, glow);
 
-          axis.set(pixel.x, 0);
-          smooth.uniforms.highlights.value = glow.texture;
-          draw(smooth, blurBuffer);
+          kawaseDown.uniforms.tInput.value = glow.texture;
+          kawaseDown.uniforms.uHalfPixel.value.copy(pixel);
+          kawaseDown.uniforms.uFirstPass.value = 0.0;
+          draw(kawaseDown, blurBuffer);
 
-          axis.set(0, pixel.y);
-          smooth.uniforms.highlights.value = blurBuffer.texture;
-          draw(smooth, glow);
+          kawaseUp.uniforms.tInput.value = blurBuffer.texture;
+          kawaseUp.uniforms.uHalfPixel.value.copy(halfPixel);
+          draw(kawaseUp, glow);
         }
         draw(composite, null);
       } finally {
@@ -371,8 +333,8 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
       gtaoPass?.dispose();
       glow.dispose();
       blurBuffer.dispose();
-      extract.dispose();
-      smooth.dispose();
+      kawaseDown.dispose();
+      kawaseUp.dispose();
       composite.dispose();
       geometry.dispose();
     },

@@ -11,6 +11,7 @@
  */
 
 import * as T from "three";
+import { InstancedFrustumCompactor } from "./perf-level3-instancing.js";
 import { cloneModel } from "./scene-model-placement.js";
 import { SecretRealmStateStore, WATER_LEVEL_Y, SURGE_CONFIG } from "./secret-realm-state.js";
 import { createSecretRealmHud } from "./secret-realm-hud.js";
@@ -287,6 +288,7 @@ export function createSecretRealmSystem({
   }
   pillarInst.instanceMatrix.needsUpdate = true;
   realmGroup.add(pillarInst);
+  const pillarCompactor = new InstancedFrustumCompactor(pillarInst, 18.0, 140);
 
   const clusterGeo = buildCrystalClusterGeometry();
   const crystalInst = new T.InstancedMesh(clusterGeo, glowCyanMat, 36);
@@ -301,6 +303,7 @@ export function createSecretRealmSystem({
   }
   crystalInst.instanceMatrix.needsUpdate = true;
   realmGroup.add(crystalInst);
+  const crystalCompactor = new InstancedFrustumCompactor(crystalInst, 5.0, 120);
 
   // --- 2. Abyss Mirror Lake & Entry Water Curtain ---
   const lakeGeo = new T.CircleGeometry(64, 64);
@@ -872,8 +875,13 @@ export function createSecretRealmSystem({
       return res;
     },
 
-    update(dt, clock, { playerPos, lanternOn, onTeleport }) {
+    update(dt, clock, { playerPos, lanternOn, onTeleport, camera }) {
       if (!active) return { fade01: 0, surgeWarning01: 0, oil01: 1, windPushZ: 0 };
+      if (camera) {
+        camera.updateMatrixWorld();
+        pillarCompactor.update(camera);
+        crystalCompactor.update(camera);
+      }
 
       backdropMat.uniforms.uTime.value = clock;
       sporeMat.uniforms.uTime.value = clock;

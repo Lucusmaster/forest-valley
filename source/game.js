@@ -38,6 +38,7 @@ import {
 
 import { JamClockSync } from "./jam-sync.js";
 import { waterfallVeil } from "./secret-realms.js";
+import { SmartIdleFramePacer } from "./perf-level3-instancing.js";
 
 const waterfallRealm = {
   id: "waterfall_secret", name: "沉星镜渊",
@@ -71,6 +72,8 @@ export class ValleyGame {
       fishingAccount = options.fishingAccount ?? options.save?.data?.accountId;
     }
     this.holder = holder;
+    this.framePacer = new SmartIdleFramePacer({ idleAfterSec: 4.0, idleIntervalMs: 33.3 });
+    this.framePacer.markActivity(performance.now());
     this.jamSync = new JamClockSync();
     this.realmPosition = new Vector3();
     this.realmEvents = new Map();
@@ -818,7 +821,12 @@ export class ValleyGame {
     on(screen.orientation || window, "change", () => {
       if (this.running) this.onPause();
     });
+    const wakePacer = () => this.framePacer.markActivity(performance.now());
+    for (const ev of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart", "touchmove"]) {
+      on(window, ev, wakePacer, { passive: true });
+    }
     on(document, "visibilitychange", () => {
+      this.framePacer.setTabHidden(document.hidden);
       if (document.hidden) {
         cancelAnimationFrame(this.frame);
         this.frame = 0;
@@ -828,9 +836,12 @@ export class ValleyGame {
           this.audio.pause();
           this.music.fadeOutAll();
         }
-      } else if (!this.running && this.started && !this.disposed && !this.contextLost && !this.frame) {
-        this.last = performance.now();
-        this.frame = requestAnimationFrame(this.tick);
+      } else {
+        this.framePacer.markActivity(performance.now());
+        if (!this.running && this.started && !this.disposed && !this.contextLost && !this.frame) {
+          this.last = performance.now();
+          this.frame = requestAnimationFrame(this.tick);
+        }
       }
     });
     on(window, "blur", () => {
@@ -1797,6 +1808,13 @@ export class ValleyGame {
       this.frame = 0;
       return;
     }
+    if (this.keys?.size > 0 || Math.hypot(this.joy?.x || 0, this.joy?.y || 0) > 0.05 || this.speed > 0.05) {
+      this.framePacer.markActivity(now);
+    }
+    if (draw && !this.framePacer.shouldRenderFrame(now)) {
+      this.frame = requestAnimationFrame(this.tick);
+      return;
+    }
     if (!this.running) {
       if (!this.started) {
         this.frame = 0;
@@ -1851,6 +1869,7 @@ export class ValleyGame {
       playerPos: this.playerRealmPosition(),
       lanternOn: this.social?.lanternOn() ?? true,
       onTeleport: target => this.placeRealmPlayer(target),
+      camera: this.scene.camera,
     });
     this.veilTransition = Math.max(0, (this.veilTransition ?? 0) - dt * 1.5);
     this.audio.setWaterVeil(Math.max(this.veilTransition, realmFx?.wet01 ?? realmFx?.waterVeil01 ?? 0));

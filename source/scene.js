@@ -14,6 +14,7 @@ import { createLightPool, registerAttachedLight } from "./light-pool.js";
 import { ZoneStreamer } from "./zone-streamer.js";
 import { createZoneProxies } from "./zone-proxies.js";
 import { DynamicResolutionController } from "./drs.js";
+import { InstancedFrustumCompactor } from "./perf-level3-instancing.js";
 import { addLanternBottle } from "./lantern-bottle.js";
 import { addResidents } from "./residents.js";
 import { addSecretRealms } from "./secret-realms.js";
@@ -816,6 +817,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   }
   plankGeo.dispose();
   const batchMeshes = new Map();
+  const frustumCompactors = [];
   for (const [key, group] of batches) {
     const inst = new T.InstancedMesh(
       group.geo,
@@ -831,6 +833,9 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     freezeLocalTransform(inst);
     scene.add(inst);
     batchMeshes.set(key, inst);
+    if (group.entries.length >= 20) {
+      frustumCompactors.push(new InstancedFrustumCompactor(inst, 2.8, 125));
+    }
   }
   const stumpSpecs = [
     [-39, 34.7, 0.92, 0.4],
@@ -1790,6 +1795,8 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     forageCamp.setLiftedCard(cardInspector.cardId());
     lightPool.update(camera.position, dt);
     if (mainWorldGroup.visible) {
+      camera.updateMatrixWorld();
+      for (const compactor of frustumCompactors) compactor.update(camera);
       mirror?.update(scene, camera, water, t);
       grade.render();
     } else {
