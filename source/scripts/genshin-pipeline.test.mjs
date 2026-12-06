@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  AmortizedProbeScheduler,
+  computeMirroredCameraPose,
   StaticShadowAmortizer,
   OpenWorldChunkStreamer,
   GenshinDrsGovernor,
@@ -14,27 +14,18 @@ import {
   LIYUE_HEIGHT_FOG_GLSL,
 } from '../genshin-pipeline-core.js';
 
-test('1. AmortizedProbeScheduler bakes 1 face per frame (6 frames) and stays idle at steady state', () => {
-  const sched = new AmortizedProbeScheduler({
-    angleThresholdRad: 0.02,
-    weatherThreshold: 0.05,
-    distanceThreshold: 20,
-    minBakeIntervalMs: 200,
-  });
+test('1. computeMirroredCameraPose mirrors position & direction 1:1 every frame for zero-lag reflection', () => {
+  const camPos = { x: 12.5, y: 3.04, z: -8.2 };
+  const camDir = { x: 0.2, y: -0.35, z: 0.91 };
+  const waterLevel = 0.04;
+  const mirrored = computeMirroredCameraPose(camPos, camDir, waterLevel);
 
-  const faces = [];
-  for (let i = 0; i < 6; i++) {
-    faces.push(sched.step({ sunAngleRad: 0.5, rainIntensity: 0.8, camX: 0, camY: 2, camZ: 0, nowMs: i * 16 }));
-  }
-  assert.deepEqual(faces, [0, 1, 2, 3, 4, 5]);
-
-  let steadyRenders = 0;
-  for (let i = 6; i < 126; i++) {
-    if (sched.step({ sunAngleRad: 0.5, rainIntensity: 0.8, camX: 2, camY: 2, camZ: 1, nowMs: i * 16 }) >= 0) {
-      steadyRenders++;
-    }
-  }
-  assert.equal(steadyRenders, 0);
+  assert.equal(mirrored.pos.x, camPos.x);
+  assert.ok(Math.abs(mirrored.pos.y - (2 * waterLevel - camPos.y)) < 1e-6);
+  assert.equal(mirrored.pos.z, camPos.z);
+  assert.equal(mirrored.dir.x, camDir.x);
+  assert.equal(mirrored.dir.y, -camDir.y);
+  assert.equal(mirrored.dir.z, camDir.z);
 });
 
 test('2. GPU rain volume wraps seamlessly around camera and cuts rain overdraw by >95%', () => {
@@ -64,10 +55,10 @@ test('3. StaticShadowAmortizer preserves sharp shadows while skipping >90% redun
   assert.equal(amort.shouldRenderShadow({ sunAngleRad: 0.8, focusX: 16, focusZ: 10 }), true);
 });
 
-test('4. Genshin pipeline slashes rainy-lake 1080p GPU memory bandwidth by >70% with zero visual cuts', () => {
+test('4. Full Genshin suite with 60Hz real-time planar reflection still cuts 1080p bandwidth by >75%', () => {
   const bw = estimateFrameBandwidthMB({ width: 1920, height: 1080 });
-  assert.ok(bw.reductionPct > 70);
-  assert.ok(bw.genshinTotalMB < 60);
+  assert.ok(bw.reductionPct > 75, `Expected >75% bandwidth reduction, got ${bw.reductionPct}%`);
+  assert.ok(bw.genshinTotalMB < 65, `Expected <65 MB/frame, got ${bw.genshinTotalMB} MB/frame`);
 });
 
 test('5. OpenWorldChunkStreamer enforces per-frame transition budget and prioritizes nearest chunks', () => {

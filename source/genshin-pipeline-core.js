@@ -1,78 +1,28 @@
 /**
  * genshin-pipeline-core.js
  *
- * Zero-dependency core schedulers, spatial streaming, DRS PID governor, math helpers,
- * and GLSL snippets for the Genshin-inspired Forest Valley Open-World Engine.
+ * Zero-dependency core schedulers, mirrored-camera math, spatial streaming, DRS PID governor,
+ * bandwidth estimators, and GLSL snippets for the Genshin-inspired Forest Valley Open-World Engine.
  * Runs identically in browser (with Three.js) and in Node.js unit tests.
  */
 
 /**
- * 1. Amortized 6-Face Cubemap Probe Scheduler (0 steady-state scene re-renders).
+ * 1. Exact World-Space Mirrored Camera Pose for 60Hz Zero-Lag Planar Water Reflection.
+ * Mirrors camera position and forward direction across horizontal plane `y = waterLevel`.
  */
-export class AmortizedProbeScheduler {
-  constructor({
-    angleThresholdRad = 0.015,
-    weatherThreshold = 0.04,
-    distanceThreshold = 18.0,
-    minBakeIntervalMs = 250,
-  } = {}) {
-    this.angleThresholdRad = angleThresholdRad;
-    this.weatherThreshold = weatherThreshold;
-    this.distanceThreshold = distanceThreshold;
-    this.minBakeIntervalMs = minBakeIntervalMs;
-
-    this._pendingFace = -1;
-    this._lastSunAngle = Number.NaN;
-    this._lastRain = Number.NaN;
-    this._lastPos = { x: Number.NaN, y: Number.NaN, z: Number.NaN };
-    this._lastBakeStartMs = -Infinity;
-    this.totalFacesRendered = 0;
-  }
-
-  step({ sunAngleRad = 0, rainIntensity = 0, camX = 0, camY = 0, camZ = 0, nowMs = 0 }) {
-    if (this._pendingFace >= 0) {
-      const face = this._pendingFace;
-      this._pendingFace = face < 5 ? face + 1 : -1;
-      this.totalFacesRendered += 1;
-      return face;
-    }
-
-    if (nowMs - this._lastBakeStartMs < this.minBakeIntervalMs && Number.isFinite(this._lastSunAngle)) {
-      return -1;
-    }
-
-    const sunDirty =
-      !Number.isFinite(this._lastSunAngle) ||
-      Math.abs(sunAngleRad - this._lastSunAngle) >= this.angleThresholdRad;
-    const rainDirty =
-      !Number.isFinite(this._lastRain) ||
-      Math.abs(rainIntensity - this._lastRain) >= this.weatherThreshold;
-    const dx = camX - this._lastPos.x;
-    const dy = camY - this._lastPos.y;
-    const dz = camZ - this._lastPos.z;
-    const distDirty =
-      !Number.isFinite(this._lastPos.x) ||
-      dx * dx + dy * dy + dz * dz >= this.distanceThreshold * this.distanceThreshold;
-
-    if (sunDirty || rainDirty || distDirty) {
-      this._lastSunAngle = sunAngleRad;
-      this._lastRain = rainIntensity;
-      this._lastPos.x = camX;
-      this._lastPos.y = camY;
-      this._lastPos.z = camZ;
-      this._lastBakeStartMs = nowMs;
-      this._pendingFace = 1;
-      this.totalFacesRendered += 1;
-      return 0;
-    }
-
-    return -1;
-  }
-
-  forceRebake() {
-    this._lastSunAngle = Number.NaN;
-    this._pendingFace = -1;
-  }
+export function computeMirroredCameraPose(camPos, camDir, waterLevel = 0.04) {
+  return {
+    pos: {
+      x: camPos.x,
+      y: 2 * waterLevel - camPos.y,
+      z: camPos.z,
+    },
+    dir: {
+      x: camDir.x,
+      y: -camDir.y,
+      z: camDir.z,
+    },
+  };
 }
 
 /**
@@ -172,10 +122,6 @@ export class OpenWorldChunkStreamer {
     return 3;
   }
 
-  /**
-   * Updates chunk tiers with strict per-frame transition budget so walking never hitches.
-   * Returns list of `{ id, prevTier, nextTier, payload }` transitions applied this frame.
-   */
   update(camX, camZ) {
     const pending = [];
     for (const chunk of this.chunks.values()) {
@@ -188,7 +134,6 @@ export class OpenWorldChunkStreamer {
       }
     }
 
-    // Prioritize nearest chunks first (player's immediate surroundings load immediately)
     pending.sort((a, b) => a.dist - b.dist);
 
     const applied = [];
@@ -208,7 +153,7 @@ export class OpenWorldChunkStreamer {
  */
 export class GenshinDrsGovernor {
   constructor({
-    targetMs = 17.5, // ~57fps target with headroom
+    targetMs = 17.5,
     minScale = 0.72,
     maxScale = 1.0,
     stepDown = 0.04,
@@ -292,20 +237,27 @@ export function estimateRainOverdraw({
   };
 }
 
+/**
+ * Compares per-frame GPU memory bandwidth (MB/frame) at 1080p:
+ * Legacy (4x MSAA HalfFloat + Full-res 8-tap GTAO + Full-res all-layer Reflector + 14 Rain Curtains)
+ * vs Genshin Suite (1x HDR + Half-res IGN GTAO + 0.5x Layer-Isolated 60Hz Planar Reflection + 1-draw GPU Rain + Fused Composite).
+ */
 export function estimateFrameBandwidthMB({ width = 1920, height = 1080 } = {}) {
   const px = width * height;
   const legacyHdrMsaaMB = (px * (8 * 4 + 8)) / 1e6;
   const legacyGtaoMB = (px * 8 * 4) / 1e6;
-  const legacyReflectorMB = (px * 12) / 1e6;
+  const legacyReflectorMB = (px * 16) / 1e6;
   const legacyRainMB = (px * 14 * 0.72 * 4) / 1e6;
   const legacyTotalMB = legacyHdrMsaaMB + legacyGtaoMB + legacyReflectorMB + legacyRainMB;
 
   const genshinHdrMB = (px * 8) / 1e6;
   const genshinGtaoMB = (px * 0.25 * 4 * 4) / 1e6;
-  const genshinProbeMB = (128 * 128 * 4) / 1e6;
+  // 0.5x capped 768x432 UnsignedByteType 0x MSAA planar reflection (every frame!)
+  const genshinRealtimePlanarMB = (768 * 432 * 4 * 2) / 1e6;
   const genshinRainMB = (960 * 56 * 4) / 1e6;
   const genshinCompositeMB = (px * 12) / 1e6;
-  const genshinTotalMB = genshinHdrMB + genshinGtaoMB + genshinProbeMB + genshinRainMB + genshinCompositeMB;
+  const genshinTotalMB =
+    genshinHdrMB + genshinGtaoMB + genshinRealtimePlanarMB + genshinRainMB + genshinCompositeMB;
 
   return {
     legacyTotalMB: Number(legacyTotalMB.toFixed(2)),
@@ -360,11 +312,9 @@ vec3 applyLiyueHeightFog(
   float dist = length(toFrag);
   vec3 viewDir = toFrag / max(dist, 0.0001);
 
-  // Height-exponential valley mist: gathers softly in low lakes/valleys, clears on mountain peaks
   float heightTerm = exp(-max(worldPos.y, 0.0) * heightFalloff);
   float fogAmount = 1.0 - exp(-dist * fogDensity * (0.45 + 0.55 * heightTerm));
 
-  // Henyey-Greenstein-like Mie forward scattering glow toward sun (zero-cost volumetric god-ray feel)
   float sunAlign = max(dot(viewDir, normalize(sunDir)), 0.0);
   float mieGlow = pow(sunAlign, 7.0) * 0.55;
   vec3 finalFog = mix(fogHorizonColor, sunScatterColor, clamp(mieGlow, 0.0, 0.75));

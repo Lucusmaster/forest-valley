@@ -19,6 +19,7 @@ import { StaticShadowAmortizer, prewarmValleyPipelines } from "./genshin-post-pi
 import { GenshinDrsGovernor } from "./genshin-camera-and-drs.js";
 import { OpenWorldChunkStreamer, applyChunkTierToSceneNode, createCrossCardTreeImpostor } from "./genshin-world-streaming.js";
 import { applyGenshinRainWetness } from "./genshin-visual-enhancers.js";
+import { markForWaterReflection } from "./genshin-water-reflection.js";
 import { addLanternBottle } from "./lantern-bottle.js";
 import { addResidents } from "./residents.js";
 import { addSecretRealms } from "./secret-realms.js";
@@ -198,6 +199,9 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   );
   skyBounce.position.set(-31, 25, 34);
   scene.add(hemi, sun, sun.target, skyBounce, sunlitDust.points);
+  markForWaterReflection(hemi, false);
+  markForWaterReflection(sun, false);
+  markForWaterReflection(skyBounce, false);
   const proceduralEnv = createValleyEnvironment(renderer, tracked);
   const valleyEnv = createRealHdriEnvironment(renderer, proceduralEnv);
   valleyEnv.apply(scene, atmosphere.getPresetId(), ATMOSPHERE_PRESETS[atmosphere.getPresetId()]?.iblIntensity ?? 0.85);
@@ -271,6 +275,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     }),
   );
   scene.add(sky);
+  markForWaterReflection(sky, false);
   const atlas = textureLoader.load(
     new URL(atlasURL, import.meta.url).href,
     () => (renderer.shadowMap.needsUpdate = true),
@@ -366,10 +371,12 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   applyGenshinRainWetness(surfaces.woodMaterial, rainWetUniforms);
   applyGenshinRainWetness(surfaces.barkMaterial, rainWetUniforms);
   applyGenshinRainWetness(surfaces.groundMaterial, rainWetUniforms);
-  addLand(-flank * step, flank * 2, scene);
-  addLand(flank * step, southRows, scene);
+  markForWaterReflection(addLand(-flank * step, flank * 2, scene), false);
+  markForWaterReflection(addLand(flank * step, southRows, scene), false);
 
-  scene.add(createFarRidges(atmosphere.uniforms));
+  const farRidges = createFarRidges(atmosphere.uniforms);
+  markForWaterReflection(farRidges);
+  scene.add(farRidges);
 
   const vegetation = addVegetation(
     T,
@@ -672,7 +679,11 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   for (const [x, y, z, intensity] of lamps) {
     registerLamp(scene, `entry:${z}`, [x, y, z], "#ffac58", 6, intensity);
   }
+  const prevBridgeCount = scene.children.length;
   const gardenBridge = buildGardenBridge(scene, surfaces, { wood, post, metal, amberGlass }, colliders, registerLamp, tracked);
+  for (let i = prevBridgeCount; i < scene.children.length; i++) {
+    markForWaterReflection(scene.children[i]);
+  }
   function sign(x, z, angle, labels) {
     const y = ground(x, z);
     beam(x, y + 1.08, z, 0.18, 2.24, 0.17, post);
@@ -930,7 +941,11 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     swapBatch("rockC", geo.rockBoulderC);
     swapBatch("seatRock", geo.seatRock);
 
+    const prevSceneCount = scene.children.length;
     instanceLanterns(scene, lanternMounts, scenes.lantern, amberGlass);
+    for (let i = prevSceneCount; i < scene.children.length; i++) {
+      markForWaterReflection(scene.children[i]);
+    }
     for (const mount of lanternMounts) mount.removeFromParent();
     lanternMounts.length = 0;
 
@@ -1080,6 +1095,15 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     }
     if (!group || group.visible) renderer.shadowMap.needsUpdate = true;
   }
+  function mountLandmarkSlice(group, mount) {
+    const prevCount = group ? group.children.length : 0;
+    mountSlice(group, mount);
+    if (group) {
+      for (let i = prevCount; i < group.children.length; i++) {
+        markForWaterReflection(group.children[i]);
+      }
+    }
+  }
   function meadow(slice, group) {
     const added = vegetation.mountMeadow(slice);
     if (group) group.add(...added);
@@ -1143,12 +1167,12 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
         });
         warmShaders(lake.bodyGroup);
         return [
-          () => { mountSlice(lake.bodyGroup, southValley.mountPavilionBody); warmShaders(lake.bodyGroup); },
-          () => mountSlice(lake.bodyGroup, southValley.mountPavilionRoof),
-          () => { mountSlice(lake.bodyGroup, southValley.mountLanding); warmShaders(lake.bodyGroup); },
-          () => mountSlice(lake.bodyGroup, southValley.mountLakeGrove),
-          () => mountSlice(lake.bodyGroup, southValley.mountPagoda),
-          () => mountSlice(lake.bodyGroup, southValley.mountPagodaDetails),
+          () => { mountLandmarkSlice(lake.bodyGroup, southValley.mountPavilionBody); warmShaders(lake.bodyGroup); },
+          () => mountLandmarkSlice(lake.bodyGroup, southValley.mountPavilionRoof),
+          () => { mountLandmarkSlice(lake.bodyGroup, southValley.mountLanding); warmShaders(lake.bodyGroup); },
+          () => mountLandmarkSlice(lake.bodyGroup, southValley.mountLakeGrove),
+          () => mountLandmarkSlice(lake.bodyGroup, southValley.mountPagoda),
+          () => mountLandmarkSlice(lake.bodyGroup, southValley.mountPagodaDetails),
           () => mountSlice(lake.bodyGroup, () => {
             lakeMaples = mountMaples(lake.bodyGroup, lake.detailFxGroup, colliders, z => z >= 72);
           }),
@@ -1706,6 +1730,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     const impostor = createCrossCardTreeImpostor({ width: 5.5, height: 8.6, color: g.color });
     impostor.position.set(g.cx, landscapeHeight(g.cx, g.cz), g.cz);
     impostor.visible = false;
+    markForWaterReflection(impostor, false);
     scene.add(impostor);
     tracked.add(impostor.geometry);
     tracked.add(impostor.material);

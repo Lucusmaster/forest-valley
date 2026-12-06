@@ -2,6 +2,7 @@ import { Vector3 } from "three";
 import { freezeLocalTransform } from "./static-meshes.js";
 import { applyGenshinFoliageTranslucency } from "./genshin-visual-enhancers.js";
 import { applyGenshinGpuFoliage } from "./genshin-gpu-foliage.js";
+import { markForWaterReflection } from "./genshin-water-reflection.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { bridgeDeck, clamp, onFishingDeck, paths, southStart, tarotStandClearance, trailMoments } from "./terrain.js";
 import { gardenClearance, gardenSightClearance } from "./garden-artistry.js";
@@ -1258,6 +1259,9 @@ export function addVegetation(
         if (data.meadow === "mid") midMeadowMeshes.push(mesh);
         if (data.meadow === "far") farMeadowMeshes.push(mesh);
         freezeLocalTransform(mesh);
+        if (/^(?:distant)?(?:wood|broadleaf|conifer|pine|spray|canopy|crown)/i.test(name)) {
+          markForWaterReflection(mesh, false);
+        }
         scene.add(mesh);
         added.push(mesh);
       }
