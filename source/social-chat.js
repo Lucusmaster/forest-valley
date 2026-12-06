@@ -1,9 +1,10 @@
+import { JamClockSync } from "./jam-sync.js";
 import { ValleyMultiplayer, DEFAULT_ROOM, normalizeRoom } from "./multiplayer.js";
 import { RemoteTravelerManager } from "./remote-travelers.js";
 import { avatarRegistry, DEFAULT_AVATAR_MODEL } from "./avatar-registry.js";
 import { createHeldLantern } from "./held-lantern.js";
 import { TRAVELER_PALETTES, paletteForPlayerId, trimForPlayerId } from "./traveler-avatar.js";
-import { lakePavilion, seat, southPaths, riverX, riverHalfWidth } from "./terrain.js";
+import { lakePavilion, seat, southPaths, riverX, riverHalfWidth, walkHeight } from "./terrain.js";
 import { campPoints } from "./forage-camp.js";
 import { skyLanternPoint } from "./valley-ritual-points.js";
 
@@ -139,10 +140,20 @@ export class ValleySocialChat {
   }
 }
 
-export function playSharedEvent(event, peer, { scene, audio, time, listener }) {
+export function playSharedEvent(event, peer, { scene, audio, time, listener, listenerYaw = 0, jamSync }) {
   const point = event.type === "ritual" ? event : peer;
   const distance = Math.hypot(listener.x - point.x, (listener.y - point.y) * .5, listener.z - point.z);
-  if (event.type === "instrument-note" && distance < 32) {
+  if (event.type === "instrument-note" && event.instrument === "handpan" && jamSync) {
+    if (!audio.ctx) return;
+    const { gain, pan } = JamClockSync.computeSpatialMix(listener, listenerYaw, point);
+    if (gain <= .01) return;
+    const when = jamSync.synced && Number.isSafeInteger(event.beat)
+      ? jamSync.scheduleRemoteNoteTime(event.beat, audio.ctx.currentTime)
+      : audio.ctx.currentTime;
+    if (when === null || when - audio.ctx.currentTime > 2) return;
+    audio.playNoteAt(event.midi, event.instrument, when, { gainScale: gain * .55, pan });
+    scene.emitNote(event.midi, time, { ...point, remote: true });
+  } else if (event.type === "instrument-note" && distance < 32) {
     audio.playNote(event.midi, event.instrument, .55 * (1 - distance / 32) ** 2, { spatial: true });
     scene.emitNote(event.midi, time, { ...point, remote: true });
   }
@@ -243,11 +254,11 @@ export function mountValleySocial(game, world) {
   const edge = overlay.querySelector(".social-edge");
   const saved = preferences();
   const prefs = { enabled: true, room: DEFAULT_ROOM, name: "", quiet: false, lightOnly: false, ...saved };
-  const remote = new RemoteTravelerManager({ ...world, walkHeight: (x, z) => game.walkHeight(x, z) });
+  const remote = new RemoteTravelerManager({ ...world, walkHeight });
   const seating = createSeatProps(world.scene, remote.walkHeight);
   const catches = createCatchEffects(world.scene);
   const avatar = avatarRegistry.create({ tier: "performance" }), lamp = createHeldLantern(game.scene.camera);
-  avatar.root.userData.socialOwned = lamp.root.userData.socialOwned = true;
+  avatar.root.userData.realmTraveler = avatar.root.userData.socialOwned = lamp.root.userData.socialOwned = true;
   world.scene.add(avatar.root);
   const bubbles = new Map(), tags = new Map();
   const modalDnd = () => game.dialog?.open && ["breathing", "paper", "sky-lantern", "lantern", "wind-card", "card"].includes(game.dialog.dataset.valleyMode);
@@ -267,14 +278,19 @@ export function mountValleySocial(game, world) {
       yaw: focus?.yaw ?? Math.atan2(Math.sin(game.yaw), Math.cos(game.yaw)), pitch: game.pitch,
       pose: sitting ? "sit" : game.speed > .04 ? "walk" : "idle", speed: sitting ? 0 : game.speed || 0,
       grounded: Boolean(game.grounded || focus), seatId: focus?.id ?? (game.sitting ? game.socialSeat?.id : "") ?? "",
+      realmId: game.inWaterfallRealm() ? "waterfall_secret" : "valley",
       zone: game.secretRealm?.id ?? game.acousticZone ?? "", dnd: isDnd() || prefs.quiet, appearance: appearance() };
   };
   const removeBubbles = id => { bubbles.get(id)?.forEach(item => item.element.remove()); bubbles.delete(id); };
   const room = new ValleyMultiplayer({ state, ws: game.options.multiplayer?.ws ?? new URLSearchParams(location.search).get("ws") ?? globalThis.__VALLEY_WS_URL__,
     transportFactory: game.options.multiplayer?.transportFactory,
+    onSync: message => game.syncRealm(message),
     onState: (data, now) => remote.receive(data, now),
     onLeave(id) { remote.setLit(id, false); remote.remove(id); chat.remove(id); removeBubbles(id); tags.get(id)?.remove(); tags.delete(id); },
-    onEvent: (data, peer, now) => chat.receive(data, peer, now),
+    onEvent(data, peer, now) {
+      if (data.type.startsWith("realm-")) game.applyRealmEvent(data);
+      else if (peer.realmId === state().realmId) chat.receive(data, peer, now);
+    },
   });
   const chat = new ValleySocialChat({ room, state, send: (type, data) => room.event(type, data), filters: () => prefs,
     onRelation(id, kind) {
@@ -309,7 +325,7 @@ export function mountValleySocial(game, world) {
           game.showDiscovery("旅人向你递出心火", "面向对方按 E 回应，解锁漫游轻语。");
         }
       }
-      playSharedEvent(data, peer, { scene: game.scene, audio: game.audio, time: game.time, listener: game.scene.camera.position });
+      playSharedEvent(data, peer, { scene: game.scene, audio: game.audio, time: game.time, listener: game.scene.camera.position, listenerYaw: game.yaw, jamSync: game.jamSync });
     },
   });
   prefs.paletteId ||= paletteForPlayerId(room.peerId);
@@ -318,7 +334,7 @@ export function mountValleySocial(game, world) {
   room.configure(prefs);
 
   const night = () => ["dusk", "twilight"].includes(game.scene.getAtmosphere().id);
-  const lanternAuto = () => night() || game.inEchoCave;
+  const lanternAuto = () => night() || game.inEchoCave || game.inWaterfallRealm();
   const active = () => game.running && !game.instrument.active && !isDnd() && !game.dialog.open && form.hidden;
   const hint = text => {
     if (status.textContent !== text) status.textContent = text;
@@ -606,7 +622,7 @@ export function mountValleySocial(game, world) {
       avatar.update(dt, { ...local, pitch: camera.rotation.x, speed, reducedMotion: game.reduceMotion.matches });
       lamp.update(time, dt, { auto: lanternAuto(), speed, reduced: game.reduceMotion.matches,
         blocked: captured || game.instrument.active || game.cardPicker.active ? "foreground" : !game.running || cinema || game.dialog.open || !form.hidden });
-      remote.update(now, dt, camera.position, { dark: night(), reducedMotion: game.reduceMotion.matches });
+      remote.update(now, dt, camera.position, { dark: night() || game.inWaterfallRealm(), reducedMotion: game.reduceMotion.matches, realmId: local.realmId });
       catches.update(time, game.reduceMotion.matches);
       if (now - lastUi >= 32) {
         camera.updateMatrixWorld(); updateUI(now, local);
@@ -614,6 +630,7 @@ export function mountValleySocial(game, world) {
         lastUi = now;
       }
     },
+    lanternOn: () => lamp.isOn(lanternAuto()),
     foreground: lamp.visible,
     dispose() {
       window.clearInterval(heartbeat); room.dispose(); remote.dispose(); avatar.dispose(); lamp.dispose(); seating.dispose(); catches.dispose();

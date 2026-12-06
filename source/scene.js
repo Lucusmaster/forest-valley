@@ -45,7 +45,7 @@ import { addRavine } from "./ravine.js";
 import { createValleyGrade } from "./valley-grade.js";
 import { addWetland } from "./wetland.js";
 import { addEcology } from "./ecology.js";
-import { onModelsReady } from "./model-kit.js";
+import { onModelsReady, preloadModels } from "./model-kit.js";
 import { skyHeading, skyShader, createFarRidges } from "./valley-sky.js";
 import {
   clamp,
@@ -1009,6 +1009,23 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     const [x,z,radius] = colliders[i];
     if (realmClearance(x,z,radius)) colliders.splice(i,1);
   }
+  const mainWorldGroup = new T.Group();
+  let secretRealm, realmLoading, realmModels;
+  function loadSecretRealm(callbacks) {
+    if (realmLoading) return realmLoading;
+    preloadModels({ realm: true }).then(({ scenes }) => {
+      realmModels = scenes;
+      if (!disposed) secretRealm?.setModels(scenes);
+    }).catch(error => console.warn("Realm models unavailable", error));
+    return realmLoading = import("./secret-realm-level.js").then(({ createSecretRealmSystem }) => {
+      if (disposed) return null;
+      secretRealm = createSecretRealmSystem({ scene, mainWorldGroup, models: realmModels, ...callbacks });
+      return secretRealm;
+    }).catch(error => {
+      realmLoading = null;
+      throw error;
+    });
+  }
   const updateRealms = addSecretRealms(scene, surfaces, options.save, tracked, calmMotion, colliders);
   const updateMist = addCreekMist(scene, mobile, atmosphere.uniforms);
   const sunShafts = addSunShafts(scene, mobile, atmosphere.uniforms);
@@ -1773,8 +1790,17 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     cardInspector.update(dt, reducedMotion.matches);
     forageCamp.setLiftedCard(cardInspector.cardId());
     lightPool.update(camera.position, dt);
-    mirror?.update(scene, camera, water, t);
-    grade.render();
+    if (mainWorldGroup.visible) {
+      mirror?.update(scene, camera, water, t);
+      grade.render();
+    } else {
+      // Preserve parentage for streamed nodes while masking the valley render.
+      const valleyRoots = scene.children.filter(root => root.visible && root !== camera &&
+        root !== secretRealm.group && !root.isLight && !root.userData.realmTraveler);
+      for (const root of valleyRoots) root.visible = false;
+      try { grade.render(); }
+      finally { for (const root of valleyRoots) root.visible = true; }
+    }
     held.update(t, dt, reducedMotion.matches);
     if (held.visible() || cardInspector.visible() || socialWorld?.foreground()) {
       const autoClear = renderer.autoClear, background = scene.background, autoReset = renderer.info.autoReset;
@@ -1842,6 +1868,8 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   collectResources();
   resize();
   return {
+    get secretRealm() { return secretRealm; },
+    loadSecretRealm,
     async mountMultiplayer(game) {
       const { mountValleySocial } = await import("./social-chat.js");
       if (disposed) return null;

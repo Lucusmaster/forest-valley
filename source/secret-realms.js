@@ -6,6 +6,8 @@ import { freezeLocalTransform, mergeRigidParts } from "./static-meshes.js";
 
 export { secretRealms } from "./terrain.js";
 
+export const waterfallVeil = [echoCave.endX - .24, echoCave.y, echoCave.z];
+
 export function addSecretRealms(scene, surfaces, save, tracked, reducedMotion, colliders) {
   const solid = new T.Group();
   solid.name = "Secret realm structures";
@@ -32,6 +34,12 @@ export function addSecretRealms(scene, surfaces, save, tracked, reducedMotion, c
   }
 
   const cave = echoCave;
+  const veil = new T.Mesh(new T.PlaneGeometry(2.7, 2.4), new T.MeshBasicMaterial({
+    color: 0x79d9ec, transparent: true, opacity: .32, depthWrite: false, side: T.DoubleSide,
+  }));
+  veil.position.set(waterfallVeil[0], waterfallVeil[1] + 1.2, waterfallVeil[2]);
+  veil.rotation.y = Math.PI / 2;
+  scene.add(veil);
   for (let i = 0; i < 5; i++) {
     const x = cave.startX + 1.34 + i * .66;
     colliders.push([x,cave.z-2.07,.61],[x,cave.z+2.07,.61]);

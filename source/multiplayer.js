@@ -1,7 +1,8 @@
 export const DEFAULT_ROOM = "valley-public-01";
 export const PEER_TIMEOUT = 8000;
 const channelName = room => `xinyu-valley-room:${room}`;
-const events = new Set(["call", "wave", "light-offer", "light-accept", "companion-offer", "companion-accept", "chat", "instrument-note", "ritual"]);
+const realmEvents = new Set(["realm-water", "realm-mirror", "realm-brazier", "realm-seal", "realm-star-chamber"]);
+const events = new Set([...realmEvents, "call", "wave", "light-offer", "light-accept", "companion-offer", "companion-accept", "chat", "instrument-note", "ritual"]);
 const rituals = new Set(["boat", "river-lantern", "sky-lantern", "bamboo", "skip", "mushroom", "fish"]);
 const instruments = new Set(["kalimba", "flute", "harp", "ocarina", "handpan"]);
 const short = (value, length) => typeof value === "string" ? value.trim().slice(0, length) : "";
@@ -106,6 +107,7 @@ export class WebSocketRoomTransport extends ValleyMultiplayerTransport {
         const msg = this.queue.shift();
         try { ws.send(msg); } catch { break; }
       }
+      this.send({ type: "ping", clientSentMs: Date.now() });
       this.startPing();
       this.onOpen?.();
     };
@@ -113,7 +115,6 @@ export class WebSocketRoomTransport extends ValleyMultiplayerTransport {
       if (this.closed || this.socket !== ws || typeof event.data !== "string") return;
       try {
         const parsed = JSON.parse(event.data);
-        if (parsed?.type === "pong") return;
         this.receive?.(parsed);
       } catch {}
     };
@@ -135,7 +136,7 @@ export class WebSocketRoomTransport extends ValleyMultiplayerTransport {
     const schedule = () => {
       this.pingTimer = this.setTimer(() => {
         if (this.closed || !this.socket || this.socket.readyState !== 1) return;
-        try { this.socket.send('{"type":"ping"}'); } catch {}
+        try { this.socket.send(JSON.stringify({ type: "ping", clientSentMs: Date.now() })); } catch {}
         schedule();
       }, this.pingMs);
     };
@@ -190,6 +191,7 @@ function decode(data) {
     if (![x, y, z, yaw, pitch, speed].every(position)) return null;
     return { ...base, name: short(data.name, 16) || "溪谷旅人", x, y, z, yaw, pitch, speed: Math.max(0, Math.min(12, speed)),
       pose: data.pose === "sit" || data.pose === "walk" ? data.pose : "idle", grounded: data.grounded !== false,
+      realmId: data.realmId === "waterfall_secret" ? "waterfall_secret" : "valley",
       seatId: short(data.seatId, 40), zone: short(data.zone, 32), dnd: data.dnd === true,
       appearance: { modelId: short(appearance?.modelId, 48), paletteId: short(appearance?.paletteId, 24),
         trimStyle: [0, 1, 2].includes(appearance?.trimStyle) ? appearance.trimStyle : 0 } };
@@ -197,13 +199,20 @@ function decode(data) {
   if (type === "call") return { ...base, strength: data.strength === 2 ? 2 : 1 };
   if (type === "wave") return base;
   if (type === "instrument-note" && instruments.has(data.instrument) && Number.isInteger(data.midi) && data.midi >= 24 && data.midi <= 108) {
-    return { ...base, midi: data.midi, instrument: data.instrument };
+    return { ...base, midi: data.midi, instrument: data.instrument, ...(Number.isSafeInteger(data.beat) ? { beat: data.beat } : {}) };
   }
   if (type === "ritual" && rituals.has(data.ritual) && [data.x, data.y, data.z].every(position)) {
     return { ...base, ritual: data.ritual, x: data.x, y: data.y, z: data.z, variant: data.variant === true,
       fromX: position(data.fromX) ? data.fromX : null, fromZ: position(data.fromZ) ? data.fromZ : null,
       count: Math.max(1, Math.min(12, Math.trunc(Number.isFinite(data.count) ? data.count : 1))) };
   }
+  if (type === "realm-water" && [0, 1, 2].includes(data.level)) return { ...base, level: data.level };
+  if (type === "realm-mirror" && Number.isInteger(data.mirrorId) && data.mirrorId >= 0 && data.mirrorId < 6 && Number.isFinite(data.angle)) {
+    return { ...base, mirrorId: data.mirrorId, angle: data.angle };
+  }
+  if (type === "realm-brazier" && /^west_brazier_[1-3]$/.test(data.brazierId)) return { ...base, brazierId: data.brazierId };
+  if (type === "realm-seal" && ["eastTide", "westMist", "northEcho"].includes(data.seal)) return { ...base, seal: data.seal };
+  if (type === "realm-star-chamber") return base;
   const target = short(data.target, 64);
   if (type === "chat" && (data.scope === "bench" || data.scope === "companion")) {
     return { ...base, target, scope: data.scope, seatGroup: short(data.seatGroup, 24), text: short(data.text, 100) };
@@ -216,8 +225,8 @@ function decode(data) {
 }
 
 export class ValleyMultiplayer {
-  constructor({ state, onState, onLeave, onEvent, clock = Date.now, peerId = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2), transportFactory, ws, Channel, lifecycle = globalThis.window } = {}) {
-    Object.assign(this, { state, onState, onLeave, onEvent, clock, peerId, transportFactory, ws, Channel, lifecycle });
+  constructor({ state, onState, onLeave, onEvent, onSync, clock = Date.now, peerId = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2), transportFactory, ws, Channel, lifecycle = globalThis.window } = {}) {
+    Object.assign(this, { state, onState, onLeave, onEvent, onSync, clock, peerId, transportFactory, ws, Channel, lifecycle });
     this.peers = new Map();
     this.lastSent = -Infinity;
     this.enabled = false;
@@ -271,13 +280,17 @@ export class ValleyMultiplayer {
     const state = this.state?.();
     if (!state) return;
     const previous = this.lastState;
-    const changed = !previous || state.pose !== previous.pose || state.seatId !== previous.seatId || state.dnd !== previous.dnd || state.zone !== previous.zone;
+    const changed = !previous || state.pose !== previous.pose || state.seatId !== previous.seatId || state.dnd !== previous.dnd || state.zone !== previous.zone || state.realmId !== previous.realmId;
     const moving = previous && (state.speed > .04 || Math.hypot(state.x - previous.x, state.y - previous.y, state.z - previous.z) > .008 || Math.abs(state.yaw - previous.yaw) > .008 || Math.abs(state.pitch - previous.pitch) > .008);
     if (force || changed || now - this.lastSent >= (moving ? 100 : 1000)) {
       if (this.send("state", state)) { this.lastSent = now; this.lastState = state; }
     }
   }
   receive(raw) {
+    if (this.transport?.kind === "ws" && (raw?.type === "pong" || raw?.type === "room-sync")) {
+      this.onSync?.(raw);
+      return;
+    }
     const data = decode(raw);
     if (!data || data.peerId === this.peerId || (data.target && data.target !== this.peerId)) return;
     const id = data.peerId, now = this.clock(), peer = this.peers.get(id);
@@ -288,7 +301,7 @@ export class ValleyMultiplayer {
       if (!peer && this.peers.size >= 64) return;
       this.peers.set(id, { state: data, seen: now });
       this.onState?.(data, now);
-    } else if (peer && now - peer.seen < PEER_TIMEOUT) this.onEvent?.(data, peer.state, now);
+    } else if (realmEvents.has(data.type) || peer && now - peer.seen < PEER_TIMEOUT) this.onEvent?.(data, peer?.state, now);
   }
   leave(id) { if (this.peers.delete(id)) this.onLeave?.(id); }
   disconnect() {

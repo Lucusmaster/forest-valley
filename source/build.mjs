@@ -39,6 +39,7 @@ await build({
   assetNames: "media/[name]-[hash]",
   chunkNames: "chunks/[name]-[hash]",
   minify: true,
+  charset: "utf8",
   format: "esm",
   splitting: true,
   target: "es2020",

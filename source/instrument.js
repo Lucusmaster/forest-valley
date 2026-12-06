@@ -18,6 +18,7 @@ const layouts = {
 };
 const symbols = { Semicolon: ";", Comma: ",", Period: ".", Slash: "/" };
 const pitches = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23, 24];
+const realmHandpanPitches = [62, 65, 67, 67, 69, 72, 72, 74, 77, 79, 79, 81, 84, 84, 86];
 const degrees = ["1", "2", "3", "4", "5", "6", "7", "1̇", "2̇", "3̇", "4̇", "5̇", "6̇", "7̇", "1̈"];
 const excluded = [3, 6, 10, 13];
 const tuning = { morning: 7, day: 0, dusk: 5, twilight: 3 };
@@ -138,7 +139,8 @@ export class ValleyInstrument {
   }
   start(i, input) {
     if (!this.active || this.buttons[i].disabled || this.voices.has(input)) return false;
-    const midi = instrumentMidi(i, this.game.scene.getAtmosphere().id, this.prefs.transpose);
+    const midi = this.prefs.equipped === "handpan" && this.game.inWaterfallRealm()
+      ? realmHandpanPitches[i] : instrumentMidi(i, this.game.scene.getAtmosphere().id, this.prefs.transpose);
     const now = performance.now();
     const gap = now - this.recordedAt;
     if (this.recordOnNext || !(gap <= 4000)) this.recentMelody.length = 0;
@@ -154,7 +156,7 @@ export class ValleyInstrument {
     this.voices.set(input, { i, voice: this.game.audio.playNote(midi, this.prefs.equipped) });
     this.buttons[i].classList.add("pressed");
     this.game.scene.emitNote(midi, this.game.time);
-    this.game.social?.event("instrument-note", { midi, instrument: this.prefs.equipped });
+    this.game.shareInstrumentNote(midi, this.prefs.equipped);
     this.game.scene.triggerInstrumentKey(i, this.prefs.equipped, this.game.time);
     this.lastNoteAt = this.game.time;
     if (this.notes?.[this.beat] === i) {

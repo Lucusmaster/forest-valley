@@ -1,122 +1,238 @@
-// Shared room state, validation, anti-spoofing, and routing logic
-// Used by both the standalone Node.js server and Cloudflare Workers Durable Object.
+/**
+ * server/valley-room/room-core.mjs
+ * Zero-dependency room hub for Forest Valley multiplayer.
+ * Extends existing ValleyRoomHub with:
+ * 1. Shared Room Beat Clock (72 BPM D-minor pentatonic) for beat-quantized handpan jamming
+ * 2. Per-peer instrument-note rate limiting (max 6 notes / sec)
+ * 3. Shared Secret Realm puzzle state sync (water level, mirrors, braziers, seals)
+ */
 
 export const MAX_PEERS_PER_ROOM = 12;
 export const MAX_MESSAGE_BYTES = 2048;
 export const RATE_LIMIT_WINDOW_MS = 1000;
 export const RATE_LIMIT_MAX_MSGS = 30;
+export const NOTE_RATE_LIMIT_MAX = 6;
 
-const ALLOWED_TYPES = new Set([
-  "hello", "leave", "state", "call", "wave",
-  "light-offer", "light-accept", "companion-offer", "companion-accept",
-  "chat", "instrument-note", "ritual", "ping",
+export const ALLOWED_TYPES = new Set([
+  "hello",
+  "leave",
+  "state",
+  "call",
+  "wave",
+  "light-offer",
+  "light-accept",
+  "companion-offer",
+  "companion-accept",
+  "chat",
+  "instrument-note",
+  "ritual",
+  "ping",
+  // Secret Realm collaborative puzzle events
+  "realm-water",
+  "realm-mirror",
+  "realm-brazier",
+  "realm-seal",
+  "realm-star-chamber",
 ]);
 
 export function sanitizeRoomId(raw) {
-  const clean = typeof raw === "string" ? raw.trim().normalize("NFKC").toLowerCase().replace(/[^a-z0-9_\u4e00-\u9fa5-]/g, "").slice(0, 48) : "";
+  const clean = typeof raw === "string" ? raw.trim().normalize("NFKC").toLowerCase().replace(/[^a-z0-9_一-龥-]/g, "").slice(0, 48) : "";
   return clean || "valley-public-01";
 }
 
 export function sanitizePeerId(raw) {
-  const clean = typeof raw === "string" ? raw.trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) : "";
-  return clean || `peer_${Math.random().toString(36).slice(2, 10)}`;
+  const cleaned = typeof raw === "string" ? raw.trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) : "";
+  if (cleaned) return cleaned;
+  return `peer_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+const encoder = new TextEncoder();
+
 export class ValleyRoomHub {
-  constructor({ maxPeers = MAX_PEERS_PER_ROOM, now = () => Date.now() } = {}) {
+  constructor({ maxPeers = MAX_PEERS_PER_ROOM, now = Date.now, bpm = 72, scale = "D_minor_pentatonic" } = {}) {
     this.maxPeers = maxPeers;
     this.now = now;
-    // peerId -> { send(str), close(code, reason), lastStateJson, msgCount, windowStart }
     this.peers = new Map();
+    this.jamClock = {
+      bpm,
+      scale,
+      anchorServerMs: this.now(),
+    };
+    this.realmState = {
+      waterLevel: 1,
+      mirrorAngles: [0, 45, 90, 180, 225, 315],
+      litBraziers: [],
+      sealsUnlocked: {
+        eastTide: false,
+        westMist: false,
+        northEcho: false,
+      },
+      starChamberOpened: false,
+    };
   }
 
   get size() {
     return this.peers.size;
   }
 
-  join(peerId, socket) {
-    const id = sanitizePeerId(peerId);
+  sendJson(socket, payload) {
+    if (!socket || typeof socket.send !== "function") return;
+    try {
+      socket.send(typeof payload === "string" ? payload : JSON.stringify(payload));
+    } catch {
+      // Ignore broken pipes; close handler cleans up peer
+    }
+  }
+
+  join(rawPeerId, socket) {
+    const id = sanitizePeerId(rawPeerId);
+    const now = this.now();
+
     if (!this.peers.has(id) && this.peers.size >= this.maxPeers) {
-      try {
-        socket.send(JSON.stringify({ type: "room-full", maxPeers: this.maxPeers, ts: this.now() }));
-        socket.close(4001, "room_full");
-      } catch {}
+      this.sendJson(socket, { type: "room-full", maxPeers: this.maxPeers, ts: now });
+      try { socket.close?.(4001, "room_full"); } catch {}
       return null;
     }
-    // Replace stale socket for the same peerId if reconnecting
-    const prev = this.peers.get(id);
-    if (prev && prev.socket !== socket) {
-      try { prev.socket.close(4002, "replaced"); } catch {}
-    }
-    const record = { socket, lastStateJson: null, msgCount: 0, windowStart: this.now() };
-    this.peers.set(id, record);
 
-    // Replay cached states of existing peers to newcomer immediately
-    for (const [otherId, other] of this.peers) {
-      if (otherId !== id && other.lastStateJson) {
-        try { socket.send(other.lastStateJson); } catch {}
+    const existing = this.peers.get(id);
+    if (existing && existing.socket !== socket) {
+      try { existing.socket.close?.(4002, "replaced"); } catch {}
+    }
+
+    this.peers.set(id, {
+      socket,
+      lastStateJson: null,
+      msgCount: 0,
+      noteCount: 0,
+      windowStart: now,
+    });
+
+    // Send room beat clock + current secret realm snapshot immediately on join
+    this.sendJson(socket, {
+      type: "room-sync",
+      serverNow: now,
+      jamClock: this.jamClock,
+      realmState: this.realmState,
+      ts: now,
+    });
+
+    // Replay cached peer states to the newcomer
+    for (const [otherId, peer] of this.peers.entries()) {
+      if (otherId !== id && peer.lastStateJson) {
+        this.sendJson(socket, peer.lastStateJson);
       }
     }
+
     return id;
   }
 
   handleMessage(peerId, rawText) {
     const sender = this.peers.get(peerId);
     if (!sender) return false;
-    if (typeof rawText !== "string" || rawText.length === 0 || rawText.length > MAX_MESSAGE_BYTES) return false;
+    if (typeof rawText !== "string" || !rawText.length || encoder.encode(rawText).byteLength > MAX_MESSAGE_BYTES) {
+      return false;
+    }
 
     const now = this.now();
     if (now - sender.windowStart >= RATE_LIMIT_WINDOW_MS) {
       sender.windowStart = now;
       sender.msgCount = 0;
+      sender.noteCount = 0;
     }
-    if (++sender.msgCount > RATE_LIMIT_MAX_MSGS) return false;
+    sender.msgCount += 1;
+    if (sender.msgCount > RATE_LIMIT_MAX_MSGS) return false;
 
     let data;
-    try { data = JSON.parse(rawText); } catch { return false; }
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      return false;
+    }
     if (!data || typeof data !== "object" || !ALLOWED_TYPES.has(data.type)) return false;
 
     if (data.type === "ping") {
-      try { sender.socket.send(JSON.stringify({ type: "pong", ts: now })); } catch {}
+      this.sendJson(sender.socket, {
+        type: "pong",
+        clientSentMs: typeof data.clientSentMs === "number" ? data.clientSentMs : null,
+        serverNow: now,
+        jamClock: this.jamClock,
+        realmState: this.realmState,
+        ts: now,
+      });
       return true;
     }
-
-    // Stamp authoritative peerId and numeric ts to prevent spoofing
-    data.peerId = peerId;
-    if (!Number.isFinite(data.ts)) data.ts = now;
 
     if (data.type === "leave") {
       this.leave(peerId);
       return true;
     }
 
-    const encoded = JSON.stringify(data);
-    if (data.type === "state") {
-      sender.lastStateJson = encoded;
+    // Anti-spam throttle specifically for musical notes
+    if (data.type === "instrument-note") {
+      sender.noteCount += 1;
+      if (sender.noteCount > NOTE_RATE_LIMIT_MAX) return false;
     }
 
-    // Private targeted delivery (light-offer/accept, companion-offer/accept, bench/companion chat)
-    if (typeof data.target === "string" && data.target) {
-      const recipient = this.peers.get(data.target);
-      if (recipient && data.target !== peerId) {
-        try { recipient.socket.send(encoded); } catch {}
+    // Apply authoritative secret realm state updates
+    if (data.type === "realm-water") {
+      const level = Number(data.level);
+      if (level !== 0 && level !== 1 && level !== 2) return false;
+      this.realmState.waterLevel = data.level = level;
+    } else if (data.type === "realm-mirror") {
+      const idx = Number(data.mirrorId);
+      const angle = Number(data.angle);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= this.realmState.mirrorAngles.length || !Number.isFinite(angle)) {
+        return false;
       }
+      this.realmState.mirrorAngles[idx] = ((Math.round(angle) % 360) + 360) % 360;
+      data.mirrorId = idx;
+      data.angle = this.realmState.mirrorAngles[idx];
+    } else if (data.type === "realm-brazier") {
+      const bid = String(data.brazierId ?? "").slice(0, 32);
+      if (!/^west_brazier_[1-3]$/.test(bid)) return false;
+      if (!this.realmState.litBraziers.includes(bid)) {
+        this.realmState.litBraziers.push(bid);
+      }
+      data.brazierId = bid;
+    } else if (data.type === "realm-seal") {
+      const seal = String(data.seal ?? "");
+      if (Object.hasOwn(this.realmState.sealsUnlocked, seal)) {
+        this.realmState.sealsUnlocked[seal] = true;
+      } else {
+        return false;
+      }
+    } else if (data.type === "realm-star-chamber") {
+      this.realmState.starChamberOpened = true;
+    }
+
+    data.peerId = peerId;
+    data.ts = typeof data.ts === "number" && Number.isFinite(data.ts) ? data.ts : now;
+
+    const serialized = JSON.stringify(data);
+    if (data.type === "state") {
+      sender.lastStateJson = serialized;
+    }
+
+    const targetId = typeof data.target === "string" && data.target.trim() ? data.target.trim() : null;
+    if (targetId) {
+      const targetPeer = this.peers.get(targetId);
+      if (targetPeer && targetId !== peerId) this.sendJson(targetPeer.socket, serialized);
       return true;
     }
 
-    // Broadcast to all other peers in the room
-    for (const [otherId, other] of this.peers) {
-      if (otherId === peerId) continue;
-      try { other.socket.send(encoded); } catch {}
+    for (const [otherId, peer] of this.peers.entries()) {
+      if (otherId !== peerId) {
+        this.sendJson(peer.socket, serialized);
+      }
     }
     return true;
   }
 
   leave(peerId) {
     if (!this.peers.delete(peerId)) return false;
-    const leaveMsg = JSON.stringify({ type: "leave", peerId, ts: this.now() });
-    for (const other of this.peers.values()) {
-      try { other.socket.send(leaveMsg); } catch {}
+    const msg = JSON.stringify({ type: "leave", peerId, ts: this.now() });
+    for (const peer of this.peers.values()) {
+      this.sendJson(peer.socket, msg);
     }
     return true;
   }

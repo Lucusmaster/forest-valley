@@ -15,7 +15,7 @@ export function interpolateTraveler(samples, time, walkHeight) {
   const state = weight < .5 ? from : to;
   const x = mix(from.x, to.x, weight), z = mix(from.z, to.z, weight);
   const yawDelta = Math.atan2(Math.sin(to.yaw - from.yaw), Math.cos(to.yaw - from.yaw));
-  const y = mix(from.y, to.y, weight), floor = walkHeight(x, z);
+  const y = mix(from.y, to.y, weight), floor = state.realmId === "waterfall_secret" ? y : walkHeight(x, z);
   return { ...state, x, z, y: state.grounded ? floor + (state.pose === "sit" ? Math.min(.65, Math.max(0, y - floor)) : 0) : Math.max(y, floor), yaw: from.yaw + yawDelta * weight };
 }
 
@@ -42,7 +42,11 @@ export class RemoteTravelerManager {
     peer.left = false;
     const last = peer.samples.at(-1);
     if (last && state.ts <= last.ts) return;
-    if (last && Math.hypot(state.x - last.x, state.y - last.y, state.z - last.z) > 8) {
+    if (last && last.realmId !== state.realmId) {
+      peer.samples.length = 0;
+      peer.warp = null;
+      peer.opacity = 0;
+    } else if (last && Math.hypot(state.x - last.x, state.y - last.y, state.z - last.z) > 8) {
       if (peer.lod !== "hidden" && peer.opacity > .05 && peer.frame) peer.warp = { from: peer.frame, until: now + 90 };
       else peer.opacity = 0;
       peer.samples.length = 0;
@@ -83,7 +87,7 @@ export class RemoteTravelerManager {
     peer.meshes = meshes;
     this.mirror?.addSkipMeshes(meshes);
   }
-  update(now, dt, camera, { dark = false, reducedMotion = false } = {}) {
+  update(now, dt, camera, { dark = false, reducedMotion = false, realmId = "valley" } = {}) {
     const ranked = [];
     for (const [id, peer] of this.peers) {
       if (peer.warp && (reducedMotion || now >= peer.warp.until)) { peer.warp = null; peer.opacity = 0; }
@@ -95,7 +99,7 @@ export class RemoteTravelerManager {
       peer.distance = peer.lantern.distanceTo(camera);
       const dy = camera.y - Math.max(state.y + .1, Math.min(camera.y, peer.head.y));
       peer.nearDistance = Math.hypot(state.x - camera.x, dy, state.z - camera.z);
-      if (!peer.left && peer.distance <= 75) ranked.push(peer);
+      if (!peer.left && (peer.state.realmId ?? "valley") === realmId && peer.distance <= 75) ranked.push(peer);
       if (peer.left && peer.opacity < .015) this.destroy(id, peer);
     }
     ranked.sort((first, second) => first.distance - second.distance);
@@ -117,7 +121,7 @@ export class RemoteTravelerManager {
         const key = `${appearance.modelId}|${appearance.paletteId}|${appearance.trimStyle}|${lod}`;
         if (!peer.avatar) {
           peer.avatar = this.registry.create({ ...appearance, playerId: id, tier: lod, lit: Boolean(peer.lit) });
-          peer.avatar.root.userData.socialOwned = true;
+          peer.avatar.root.userData.socialOwned = peer.avatar.root.userData.realmTraveler = true;
           this.scene.add(peer.avatar.root);
           this.trackMeshes(peer);
         } else if (peer.appearance !== key) {
@@ -139,7 +143,7 @@ export class RemoteTravelerManager {
         if (lod === "sprite") {
           if (!peer.sprite) {
             peer.sprite = new T.Sprite(new T.SpriteMaterial({ map: this.glow, transparent: true, depthWrite: false }));
-            peer.sprite.userData.socialOwned = true;
+            peer.sprite.userData.socialOwned = peer.sprite.userData.realmTraveler = true;
             peer.sprite.scale.setScalar(1.35);
             this.scene.add(peer.sprite);
           }

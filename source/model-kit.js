@@ -47,6 +47,7 @@ const ASSET_URLS = {
 
 let cache = null;
 let loadingPromise = null;
+let realmLoadingPromise = null;
 
 function yieldMainThread() {
   return new Promise(resolve => {
@@ -167,29 +168,15 @@ export function prepareGLBMaterials(root, {
   return root;
 }
 
-export function preloadModels() {
+export function preloadModels({ realm = false } = {}) {
+  if (realm) {
+    return realmLoadingPromise ??= import("./secret-realm-models.js")
+      .then(({ ASSET_URLS }) => loadModelScenes(Object.entries(ASSET_URLS), true))
+      .then(scenes => ({ scenes }));
+  }
   if (cache) return Promise.resolve(cache);
   if (loadingPromise) return loadingPromise;
-  loadingPromise = import("three/addons/loaders/GLTFLoader.js").then(async ({ GLTFLoader }) => {
-    const { MeshoptDecoder } = await import("three/addons/libs/meshopt_decoder.module.js");
-    await MeshoptDecoder.ready;
-    const loader = new GLTFLoader();
-    loader.setMeshoptDecoder(MeshoptDecoder);
-    const assetEntries = Object.entries(ASSET_URLS);
-    // Fetch all binary buffers in parallel, then parse & merge in small time-sliced batches
-    // so decoding never causes a main-thread frame hitch while the user is exploring.
-    const fetched = await Promise.all(
-      assetEntries.map(async ([key, url]) => [key, await fetchGLBBuffer(url)]),
-    );
-    const scenes = {};
-    for (let i = 0; i < fetched.length; i += 4) {
-      const slice = fetched.slice(i, i + 4);
-      const parsed = await Promise.all(
-        slice.map(async ([key, { buffer, baseUrl }]) => [key, await parseGLBBuffer(loader, buffer, baseUrl)]),
-      );
-      for (const [key, sceneObj] of parsed) scenes[key] = sceneObj;
-      if (i + 4 < fetched.length) await yieldMainThread();
-    }
+  loadingPromise = loadModelScenes(Object.entries(ASSET_URLS)).then(async scenes => {
     prepareGLBMaterials(scenes.heron, { minRoughness: 0.18, doubleSide: true, emissive: "#524c3e", emissiveIntensity: 0.08 });
     prepareGLBMaterials(scenes.fishGudgeon, { minRoughness: 0.18, doubleSide: true, emissive: "#28362e", emissiveIntensity: 0.16 });
     prepareGLBMaterials(scenes.fishCarp, { minRoughness: 0.18, doubleSide: true, emissive: "#4a3e22", emissiveIntensity: 0.18 });
@@ -255,4 +242,31 @@ export function onModelsReady(callback) {
   return () => {
     cancelled = true;
   };
+}
+
+async function loadModelScenes(entries, optional = false) {
+  const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
+  const { MeshoptDecoder } = await import("three/addons/libs/meshopt_decoder.module.js");
+  await MeshoptDecoder.ready;
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  const fetched = await Promise.all(entries.map(async ([key, url]) => {
+    try { return [key, await fetchGLBBuffer(url)]; }
+    catch (error) { if (!optional) throw error; return [key, null]; }
+  }));
+  const scenes = {};
+  for (let i = 0; i < fetched.length; i += 4) {
+    await Promise.all(fetched.slice(i, i + 4).map(async ([key, asset]) => {
+      if (!asset) return;
+      try {
+        const root = await parseGLBBuffer(loader, asset.buffer, asset.baseUrl);
+        if (optional) prepareGLBMaterials(root);
+        scenes[key] = root;
+      } catch (error) {
+        if (!optional) throw error;
+      }
+    }));
+    if (i + 4 < fetched.length) await yieldMainThread();
+  }
+  return scenes;
 }

@@ -44,7 +44,11 @@ export class WorldSound {
       for (let i = 0; i < samples.length; i++)
         samples[i] = Math.random() * 2 - 1;
       this.environmentBus = c.createGain();
-      this.environmentBus.connect(this.out);
+      this.veilFilter = c.createBiquadFilter();
+      this.veilFilter.type = "lowpass";
+      this.veilFilter.frequency.value = 20000;
+      this.veilWetness = 0;
+      this.environmentBus.connect(this.veilFilter).connect(this.out);
       this.musicBus = c.createGain();
       this.musicBus.connect(this.out);
       const delay = c.createDelay(0.5), feedback = c.createGain(), wet = c.createGain();
@@ -501,10 +505,27 @@ export class WorldSound {
   setMusicActive(active) {
     if (this.ctx) this.environmentBus.gain.setTargetAtTime(active ? 0.7 : 1, this.ctx.currentTime, 0.18);
   }
-  playNote(midi, instrument = "kalimba", duration = null, { spatial = false } = {}) {
+  setWaterVeil(wet01) {
+    if (!this.ctx || !this.veilFilter || wet01 === this.veilWetness) return;
+    this.veilWetness = wet01;
+    const frequency = 20000 * (650 / 20000) ** Math.max(0, Math.min(1, wet01));
+    this.veilFilter.frequency.setTargetAtTime(frequency, this.ctx.currentTime, .18);
+  }
+  playNoteAt(midi, instrument = "handpan", startTime = null, { gainScale = 1, pan = 0 } = {}) {
+    if (!this.ctx || !this.running || gainScale <= .01 || this.voices.size >= 32) return;
+    const when = Math.max(this.ctx.currentTime + .005, startTime ?? this.ctx.currentTime);
+    const panner = this.ctx.createStereoPanner(), gain = this.ctx.createGain();
+    panner.pan.setValueAtTime(Math.max(-.85, Math.min(.85, pan)), when);
+    gain.gain.setValueAtTime(gainScale, when);
+    panner.connect(gain).connect(this.musicBus);
+    const voice = this.playNote(midi, instrument, .17, { startTime: when, destination: panner });
+    voice.nodes.push(panner, gain);
+    return voice;
+  }
+  playNote(midi, instrument = "kalimba", duration = null, { spatial = false, startTime = null, destination = this.musicBus } = {}) {
     if (!this.ctx || !this.running) return;
     if (this.voices.size >= 32) return;
-    const c = this.ctx, now = c.currentTime;
+    const c = this.ctx, now = Math.max(c.currentTime, startTime ?? c.currentTime);
     const frequency = 440 * 2 ** ((midi - 69) / 12);
     const harp = instrument === "harp", ocarina = instrument === "ocarina";
     const flute = instrument === "flute" || ocarina;
@@ -517,7 +538,7 @@ export class WorldSound {
       ? now + duration + (ocarina ? 1.9 : 0.29)
       : now + tail + 0.02;
     const envelope = c.createGain();
-    envelope.connect(this.musicBus);
+    envelope.connect(destination);
     envelope.gain.setValueAtTime(0.0001, now);
     envelope.gain.exponentialRampToValueAtTime((flute ? 0.11 : 0.17) * volume, now + (flute ? 0.065 : 0.012));
     if (!flute) envelope.gain.exponentialRampToValueAtTime(0.0001, now + tail);
@@ -546,7 +567,7 @@ export class WorldSound {
       delay.delayTime.value = .34;
       feedback.gain.value = .44;
       wet.gain.value = .29;
-      envelope.connect(delay).connect(wet).connect(this.musicBus);
+      envelope.connect(delay).connect(wet).connect(destination);
       delay.connect(feedback).connect(delay);
       voice.nodes.push(delay, feedback, wet);
     }

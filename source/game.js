@@ -31,11 +31,19 @@ import {
   riverHalfWidth,
   bankDistance,
   nearPath,
-  waterfalls,
+  waterfalls, echoCave,
   sites, discoverySites, ground, canopyDeck, caveDeck, stoneDeck, secretRealmAt,
   boardwalkDeck, lakeBoardwalk, lakeStillness, lakePavilion, riverStart,
 } from "./terrain.js";
 
+import { JamClockSync } from "./jam-sync.js";
+import { waterfallVeil } from "./secret-realms.js";
+
+const waterfallRealm = {
+  id: "waterfall_secret", name: "沉星镜渊",
+  note: "调水位、转光镜，在北侧回声环上敲响手碟。",
+};
+const veilPosition = new Vector3().fromArray(waterfallVeil);
 const ridge = sites.find((site) => site.id === "ridge");
 const [fallsZ] = waterfalls[1];
 const fallsX = riverX(fallsZ) + riverHalfWidth(fallsZ) - 1;
@@ -59,6 +67,10 @@ const smoothstep = value => {
 export class ValleyGame {
   constructor(holder, audio, onPause, onMap, onCatch, fishingAccount, options = {}) {
     this.holder = holder;
+    this.jamSync = new JamClockSync();
+    this.realmPosition = new Vector3();
+    this.realmEvents = new Map();
+    this.veilNotes = 0;
     this.audio = audio;
     this.onPause = onPause;
     this.onMap = onMap;
@@ -302,7 +314,7 @@ export class ValleyGame {
     this.audio.lanternChime(lit, this.spatialSound(light.x, light.z)[1]);
   }
   walkHeight(x, z) {
-    return walkHeight(x, z);
+    return this.inWaterfallRealm() ? this.scene.secretRealm.sampleFloorY(x, z, this.feetY) ?? -Infinity : walkHeight(x, z);
   }
   setSeason(id) {
     if (!Object.hasOwn(seasonLabels, id)) return;
@@ -350,7 +362,7 @@ export class ValleyGame {
   }
   savePosition(flush = false) {
     const position = this.save.data.lastPos;
-    if (this.grounded && this.fits(this.x, this.z) &&
+    if (!this.inWaterfallRealm() && this.grounded && this.fits(this.x, this.z) &&
         (!position || Math.hypot(this.x - position.x, this.z - position.z) > .15 ||
           Math.abs(this.yaw - position.yaw) > .06)) {
       this.save.data.lastPos = { x: this.x, z: this.z, yaw: this.yaw };
@@ -641,7 +653,7 @@ export class ValleyGame {
         return;
       }
       if (e.code === "KeyG" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (!e.repeat) this.goalHud?.follow();
+        if (!e.repeat && !this.inWaterfallRealm()) this.goalHud?.follow();
         return;
       }
       if (e.code === "KeyM" && !e.ctrlKey && !e.metaKey) {
@@ -943,27 +955,123 @@ export class ValleyGame {
       deck - ground(this.x,this.z) < .54 || canopyDeck(x,z) !== null;
   };
   fitsStep = (x, z) => this.canStep(x,z) && this.fits(x,z);
+  moveRealmStep(dx, dz) {
+    const floor = this.scene.secretRealm.sampleFloorY(this.x + dx, this.z + dz, this.feetY);
+    this.x += dx;
+    this.z += dz;
+    if (this.grounded && (floor === null || this.feetY - floor > .65)) this.grounded = false;
+    else if (this.grounded) this.feetY = floor;
+  }
   moveStep(dx, dz) {
     this.scene.ensureWalkReady(this.x + dx, this.z + dz);
     [this.x, this.z] = slideStep(this.x, this.z, dx, dz, this.fitsStep, this.collidersAt, this.canStep);
   }
+  inWaterfallRealm() { return this.scene?.secretRealm?.isActive() === true; }
+  playerRealmPosition() { return this.realmPosition.set(this.x, this.feetY, this.z); }
+  nearWaterfallVeil() {
+    return this.inEchoCave && this.playerRealmPosition().distanceTo(veilPosition) <= 2.8;
+  }
+  async enterWaterfallRealm() {
+    const scene = this.scene;
+    if (this.enteringRealm) return;
+    this.enteringRealm = true;
+    try {
+      const realm = await scene.loadSecretRealm({
+        onRealmToggle: (active, detail) => {
+          if (!active) {
+            const x = detail.returnToWaterfallTop ? echoCave.endX + 4.5 : echoCave.endX - 1;
+            const z = echoCave.z;
+            this.placeRealmPlayer({ x, y: walkHeight(x, z), z });
+          }
+          this.veilTransition = 1;
+          this.audio.setWaterVeil(1);
+        },
+        onNetworkEvent: (type, data) => this.social?.event(type, data),
+        onClimaxReward: () => this.showDiscovery(waterfallRealm.name, "古灯已获得星核的祝福"),
+        onStatusHint: text => { this.hint.textContent = text; this.hintUntil = this.time + 4; },
+      });
+      if (!realm || !this.running || scene !== this.scene || !this.nearWaterfallVeil()) return;
+      realm.store.applyRemoteSnapshot(this.realmSnapshot);
+      for (const event of this.realmEvents.values()) this.applyRealmEvent(event);
+      this.realmEvents.clear();
+      this.realmSnapshot = null;
+      this.social?.stand();
+      this.sitting = false;
+      this.endGesture();
+      this.stopConch();
+      this.setListening(false);
+      const position = this.playerRealmPosition();
+      realm.enter(position);
+      this.placeRealmPlayer(position);
+      this.yaw = 0;
+      this.pitch = 0;
+      this.veilNotes = 0;
+      this.updateNavigation(false);
+    } catch (error) {
+      console.warn("Waterfall realm unavailable", error);
+    } finally {
+      this.enteringRealm = false;
+    }
+  }
+  placeRealmPlayer({ x, y, z }) {
+    Object.assign(this, { x, feetY: y, z, verticalSpeed: 0, grounded: true });
+    this.updateSecretRealm();
+  }
+  syncRealm(message) {
+    this.jamSync.applyServerSync(message);
+    if (!message.realmState) return;
+    if (this.scene.secretRealm) this.scene.secretRealm.store.applyRemoteSnapshot(message.realmState);
+    else {
+      this.realmSnapshot = message.realmState;
+      this.realmEvents.clear();
+    }
+  }
+  applyRealmEvent(event) {
+    const store = this.scene.secretRealm?.store;
+    if (!store) {
+      this.realmEvents.set([event.type, event.mirrorId ?? event.brazierId ?? event.seal].join(":"), event);
+      return;
+    }
+    const remote = { fromRemote: true };
+    if (event.type === "realm-water") store.setWaterLevel(event.level, remote);
+    if (event.type === "realm-mirror") store.rotateMirror(event.mirrorId, 0, { ...remote, absoluteAngle: event.angle });
+    if (event.type === "realm-brazier") store.lightBrazier(event.brazierId, remote);
+    if (event.type === "realm-seal") store.unlockSeal(event.seal, remote);
+    if (event.type === "realm-star-chamber") store.openStarChamber(remote);
+  }
+  shareInstrumentNote(midi, instrument) {
+    if (instrument !== "handpan") {
+      this.social?.event("instrument-note", { midi, instrument });
+      return;
+    }
+    const hit = this.jamSync.registerLocalHit(midi);
+    if (!hit) return;
+    this.social?.event("instrument-note", { midi, instrument, ...(this.jamSync.synced ? { beat: hit.beat } : {}) });
+    if (this.inWaterfallRealm()) {
+      const note = this.scene.secretRealm.onHandpanNote(midi, this.playerRealmPosition());
+      if (note?.status === "echo-primed" && this.audio.ctx) {
+        this.audio.playNoteAt(midi, instrument, this.audio.ctx.currentTime + (note.targetMs - Date.now()) / 1000, { gainScale: .32 });
+      }
+    } else if (this.nearWaterfallVeil() && ++this.veilNotes >= 3) this.enterWaterfallRealm();
+  }
   updateSecretRealm() {
-    this.secretRealm = secretRealmAt(this.x,this.z,this.feetY);
+    this.secretRealm = this.inWaterfallRealm() ? waterfallRealm : secretRealmAt(this.x,this.z,this.feetY);
     this.inEchoCave = this.secretRealm?.id === "echo-cave";
+    if (!this.nearWaterfallVeil()) this.veilNotes = 0;
     this.updateAcousticZone();
   }
   updateAcousticZone(x = this.x, z = this.z, touring = false) {
     const { camp, weather } = this.save.data;
     const [fireX, fireZ] = campPoints.fire;
     const rainy = weather.current === "rain" || weather.current === "thunder";
-    const zone = !touring && this.inEchoCave ? "cave" :
+    const zone = !touring && (this.inEchoCave || this.inWaterfallRealm()) ? "cave" :
       (this.listening && this.listeningSpot === "bridge") || bridgeDeck(x, z) !== null ? "bridge" :
       rainy && camp.campfire === "rain-shelter" && Math.hypot(x - fireX, z - fireZ) < 3.2 ? "shelter" : "open";
     if (this.acousticZone !== zone) {
       this.acousticZone = zone;
       this.audio.setAcousticZone(zone);
     }
-    this.audio.setCorridorAcoustic?.(corridorZone(x, z));
+    this.audio.setCorridorAcoustic?.(this.inWaterfallRealm() ? null : corridorZone(x, z));
   }
   setListening(listening, spot = "bridge") {
     if (this.listening === listening && (!listening || spot === this.listeningSpot)) return;
@@ -976,6 +1084,18 @@ export class ValleyGame {
   }
   interaction() {
     if (this.instrument.active || this.cardPicker.active || (!this.grounded && this.fishing.phase !== "caught")) return null;
+    if (this.inWaterfallRealm()) {
+      const position = this.playerRealmPosition();
+      const action = this.scene.secretRealm.findInteraction(position);
+      return action && { id: "realm-action", label: action.label, icon: "sparkle", anchor: action.anchor,
+        run: () => {
+          const realm = this.scene.secretRealm;
+          const point = this.playerRealmPosition();
+          const result = realm.interact(point);
+          if (result && realm.isActive() && (point.x !== this.x || point.y !== this.feetY || point.z !== this.z)) this.placeRealmPlayer(point);
+          return !!result;
+        } };
+    }
     return this.registry.resolve(this);
   }
   interact(touch = false) {
@@ -1045,14 +1165,17 @@ export class ValleyGame {
   updateMinimap() {
     const point = this.minimapPoint;
     if (!point) return;
+    this.minimapPlayer.hidden = this.inWaterfallRealm();
+    if (this.minimapPlayer.hidden) return;
     const [x, y] = point(this.x, this.z);
-    this.minimapPlayer.hidden = false;
     this.minimapPlayer.style.transform =
       `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) rotate(${-this.yaw}rad)`;
   }
   updateHud(dt = 0) {
     this.updateMinimap();
-    this.goalHud?.update();
+    if (this.inWaterfallRealm()) {
+      if (this.goalHud) this.goalHud.goalCard.hidden = true;
+    } else this.goalHud?.update();
     const entry = this.interaction();
     const action = entry?.id || "";
     if (action !== this.act.dataset.action) this.act.classList.remove("act-pressed");
@@ -1088,12 +1211,12 @@ export class ValleyGame {
         distance = toSite;
       }
     }
-    if (nearest && this.grounded && distance <= nearest.radius && discoverySites.includes(nearest) && !this.discovered.has(nearest.id)) {
+    if (!this.inWaterfallRealm() && nearest && this.grounded && distance <= nearest.radius && discoverySites.includes(nearest) && !this.discovered.has(nearest.id)) {
       this.discovered.add(nearest.id);
       this.save.data.discoveredSites = [...this.discovered];
       this.save.schedule();
       this.showDiscovery(nearest.name, nearest.note);
-    } else if (this.grounded && this.speed < 0.75) {
+    } else if (!this.inWaterfallRealm() && this.grounded && this.speed < 0.75) {
       const life = this.scene.observe(this.scene.camera, this.observed, dt);
       if (life) {
         this.observed.add(life);
@@ -1103,7 +1226,7 @@ export class ValleyGame {
         this.showDiscovery("观察到 · " + species[life].name, species[life].note);
       }
     } else if (dt > 0) this.scene.clearObservation();
-    if (dt > 0) this.observeScenery(nearest, distance, dt);
+    if (dt > 0 && !this.inWaterfallRealm()) this.observeScenery(nearest, distance, dt);
     if (!this.discovery.hidden && this.time >= this.discoveryUntil) this.discovery.hidden = true;
     const place = this.secretRealm?.name ?? nearest?.name ?? "山林小径";
     if (this.name.textContent !== place) this.name.textContent = place;
@@ -1161,7 +1284,7 @@ export class ValleyGame {
   }
   updateNavigation(arrive = true) {
     const nav = this.save.data.navTarget;
-    const shown = Boolean(nav && this.running && !this.instrument.active && !this.dialog.open);
+    const shown = Boolean(nav && !this.inWaterfallRealm() && this.running && !this.instrument.active && !this.dialog.open);
     this.navGuide.hidden = this.navMarker.hidden = !shown;
     if (!shown) return;
     const destination = navigationPoint(nav, this.scene.residentPositions);
@@ -1251,7 +1374,7 @@ export class ValleyGame {
     this.act.classList.toggle("act-anchored", Boolean(anchored));
     if (anchored) this.positionAnchor(this.act, entry.anchor, "actPosition", dt);
     else this.actPosition = null;
-    const beacon = desktop && !entry && this.grounded && !this.instrument.active && !this.cursorFree &&
+    const beacon = desktop && !this.inWaterfallRealm() && !entry && this.grounded && !this.instrument.active && !this.cursorFree &&
       this.registry.findBeacon(this, point => {
         const ndc = this.projectAnchor(point);
         return this.cameraPoint.z < -camera.near && ndc.z <= 1 && Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1;
@@ -1281,6 +1404,7 @@ export class ValleyGame {
     }
   }
   footstep(fast = false) {
+    if (this.inWaterfallRealm()) { this.audio.step("stone", fast); return; }
     const { x, z } = this;
     const bank = bankDistance(x, z);
     let surface = "grass";
@@ -1724,6 +1848,14 @@ export class ValleyGame {
       this.stickSprint = true;
       this.syncSprintButton();
     }
+    const inRealm = this.inWaterfallRealm();
+    const realmFx = this.scene.secretRealm?.update(dt, this.time, {
+      playerPos: this.playerRealmPosition(),
+      lanternOn: this.social?.lanternOn() ?? true,
+      onTeleport: target => this.placeRealmPlayer(target),
+    });
+    this.veilTransition = Math.max(0, (this.veilTransition ?? 0) - dt * 1.5);
+    this.audio.setWaterVeil(Math.max(this.veilTransition, realmFx?.wet01 ?? 0));
     const k = this.keys;
     let strafe =
         Number(k.has("KeyD") || k.has("ArrowRight")) -
@@ -1742,7 +1874,7 @@ export class ValleyGame {
     const distance = target ? target * dt + (before - this.speed) / 22 : 0;
     const spd = length ? distance / length : 0,
       dx = (Math.cos(this.yaw) * strafe - Math.sin(this.yaw) * forward) * spd,
-      dz = (-Math.sin(this.yaw) * strafe - Math.cos(this.yaw) * forward) * spd;
+      dz = (-Math.sin(this.yaw) * strafe - Math.cos(this.yaw) * forward) * spd + (realmFx?.windPushZ ?? 0) * dt;
     let groundSpeed = 0;
     if (dx || dz) {
       this.social?.stand();
@@ -1751,7 +1883,10 @@ export class ValleyGame {
       const x = this.x,
         z = this.z;
       const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.12));
-      for (let i = 0; i < steps; i++) this.moveStep(dx / steps, dz / steps);
+      for (let i = 0; i < steps; i++) {
+        if (inRealm) this.moveRealmStep(dx / steps, dz / steps);
+        else this.moveStep(dx / steps, dz / steps);
+      }
       if (this.grounded) {
         const moved = Math.hypot(this.x - x, this.z - z);
         const stepLength = fast ? 2.1 : 2.24;
@@ -1808,7 +1943,11 @@ export class ValleyGame {
     const eyeHeight = this.sitting || this.instrument.active ? 0.93 : this.listening && !comfort ? 1.54 : 1.65;
     const leanTarget = this.listening && !comfort ? 0.19 : 0;
     const settle = 1 - Math.exp(-4 * dt);
-    if (this.grounded) this.feetY = this.walkHeight(this.x,this.z);
+    if (this.grounded) {
+      const floor = this.walkHeight(this.x, this.z);
+      if (Number.isFinite(floor)) this.feetY = floor;
+      else this.grounded = false;
+    }
     this.updateSecretRealm();
     this.scene.updateValleyLife(this.time, dt, this, groundSpeed);
     const afterPose = this.updateGesture(dt, length > .01, eyeHeight);
@@ -1819,7 +1958,7 @@ export class ValleyGame {
     const spot = this.fishing.spot;
     if (spot && (!this.grounded || Math.hypot(this.x - spot.x, this.z - spot.z) >= spot.radius)) this.fishing.cancel(this.time);
     this.fishing.update(this.time);
-    guideFirefly(this, dt);
+    if (!inRealm) guideFirefly(this, dt);
     const [chimeX, chimeZ] = campPoints.hanging;
     if (this.save.data.weather.current === "wind" && this.save.data.camp.hanging !== "none" &&
         Math.hypot(this.x - chimeX, this.z - chimeZ) < 8 && this.time >= (this.nextCampChime ?? 6)) {

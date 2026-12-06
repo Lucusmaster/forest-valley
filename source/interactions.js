@@ -92,6 +92,10 @@ const teaAnchor = at(warmTeapotPoint, .57);
 
 export function createInteractions() {
   return new InteractionRegistry()
+    .register({ id: "waterfall-realm", label: "穿过水帘", icon: "sparkle", priority: 200,
+      match: g => g.nearWaterfallVeil?.(),
+      anchor: () => [echoCave.endX - .24, echoCave.y + 1.1, echoCave.z],
+      run: g => { g.enterWaterfallRealm(); } })
     .register({ id: "remote-traveler", icon: "lantern", priority: 89, anchor: g => g.social?.matchTraveler()?.anchor, match: g => g.social?.matchTraveler() })
     .register({ id: "social-seat", icon: "seat", priority: 71, nearby: g => g.social?.seatAnchors() ?? [], match: g => g.social?.matchSeat(facing) })
     .register({ id: "kept-lantern", label: "看看留给自己的灯", icon: "lantern", priority: 75,

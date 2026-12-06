@@ -52,6 +52,7 @@ export function createHeldLantern(camera) {
       paper.color.setHex(0xffbc73).lerp(paperGlow, lift * (.37 + .17 * power));
       root.visible = progress > .015 && blocked !== "foreground";
     },
+    isOn: auto => manual ?? auto,
     visible: () => root.visible,
     dispose() { root.removeFromParent(); root.traverse(part => part.geometry?.dispose()); for (const mat of [wood, gold, paper, jade, silk]) mat.dispose(); },
   };
