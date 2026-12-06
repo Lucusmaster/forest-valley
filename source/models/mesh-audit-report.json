@@ -1,0 +1,317 @@
+{
+  "totalModels": 39,
+  "models": [
+    {
+      "file": "bobber.glb",
+      "profile": "architecture",
+      "trisBefore": 168,
+      "trisAfter": 264,
+      "sizeBeforeKB": 4.8,
+      "sizeAfterKB": 13.8
+    },
+    {
+      "file": "bracket_fungi.glb",
+      "profile": "organic",
+      "trisBefore": 308,
+      "trisAfter": 1848,
+      "sizeBeforeKB": 7.7,
+      "sizeAfterKB": 62.1
+    },
+    {
+      "file": "butterfly.glb",
+      "profile": "organic",
+      "trisBefore": 196,
+      "trisAfter": 1176,
+      "sizeBeforeKB": 7.0,
+      "sizeAfterKB": 45.1
+    },
+    {
+      "file": "camp_campfire_ring.glb",
+      "profile": "architecture",
+      "trisBefore": 1208,
+      "trisAfter": 2680,
+      "sizeBeforeKB": 36.6,
+      "sizeAfterKB": 135.0
+    },
+    {
+      "file": "camp_hearth_stump.glb",
+      "profile": "architecture",
+      "trisBefore": 276,
+      "trisAfter": 900,
+      "sizeBeforeKB": 7.1,
+      "sizeAfterKB": 39.3
+    },
+    {
+      "file": "dock_props.glb",
+      "profile": "architecture",
+      "trisBefore": 320,
+      "trisAfter": 1408,
+      "sizeBeforeKB": 9.3,
+      "sizeAfterKB": 69.8
+    },
+    {
+      "file": "dragonfly.glb",
+      "profile": "organic",
+      "trisBefore": 416,
+      "trisAfter": 2496,
+      "sizeBeforeKB": 14.8,
+      "sizeAfterKB": 92.3
+    },
+    {
+      "file": "fallen_log.glb",
+      "profile": "natural_scan",
+      "trisBefore": 620,
+      "trisAfter": 620,
+      "sizeBeforeKB": 23.8,
+      "sizeAfterKB": 28.1
+    },
+    {
+      "file": "fish_carp.glb",
+      "profile": "organic",
+      "trisBefore": 584,
+      "trisAfter": 3504,
+      "sizeBeforeKB": 16.5,
+      "sizeAfterKB": 127.0
+    },
+    {
+      "file": "fish_chub.glb",
+      "profile": "organic",
+      "trisBefore": 584,
+      "trisAfter": 3504,
+      "sizeBeforeKB": 16.5,
+      "sizeAfterKB": 128.5
+    },
+    {
+      "file": "fish_gudgeon.glb",
+      "profile": "organic",
+      "trisBefore": 584,
+      "trisAfter": 3504,
+      "sizeBeforeKB": 16.5,
+      "sizeAfterKB": 127.9
+    },
+    {
+      "file": "fishing_rod.glb",
+      "profile": "architecture",
+      "trisBefore": 748,
+      "trisAfter": 1728,
+      "sizeBeforeKB": 19.8,
+      "sizeAfterKB": 87.1
+    },
+    {
+      "file": "garden_bridge_post.glb",
+      "profile": "architecture",
+      "trisBefore": 1852,
+      "trisAfter": 4796,
+      "sizeBeforeKB": 96.0,
+      "sizeAfterKB": 252.9
+    },
+    {
+      "file": "garden_stone_lantern.glb",
+      "profile": "architecture",
+      "trisBefore": 1036,
+      "trisAfter": 6808,
+      "sizeBeforeKB": 25.5,
+      "sizeAfterKB": 325.1
+    },
+    {
+      "file": "heron.glb",
+      "profile": "organic",
+      "trisBefore": 1808,
+      "trisAfter": 10848,
+      "sizeBeforeKB": 47.0,
+      "sizeAfterKB": 396.4
+    },
+    {
+      "file": "lantern.glb",
+      "profile": "architecture",
+      "trisBefore": 750,
+      "trisAfter": 750,
+      "sizeBeforeKB": 76.1,
+      "sizeAfterKB": 111.4
+    },
+    {
+      "file": "lotus_flower.glb",
+      "profile": "organic",
+      "trisBefore": 1600,
+      "trisAfter": 9600,
+      "sizeBeforeKB": 45.4,
+      "sizeAfterKB": 354.3
+    },
+    {
+      "file": "realm_ancient_brazier.glb",
+      "profile": "architecture",
+      "trisBefore": 460,
+      "trisAfter": 1180,
+      "sizeBeforeKB": 18.6,
+      "sizeAfterKB": 75.3
+    },
+    {
+      "file": "realm_astrolabe.glb",
+      "profile": "architecture",
+      "trisBefore": 2540,
+      "trisAfter": 2540,
+      "sizeBeforeKB": 156.1,
+      "sizeAfterKB": 193.4
+    },
+    {
+      "file": "realm_central_tower.glb",
+      "profile": "architecture",
+      "trisBefore": 4764,
+      "trisAfter": 5724,
+      "sizeBeforeKB": 287.4,
+      "sizeAfterKB": 404.2
+    },
+    {
+      "file": "realm_crystal_cluster.glb",
+      "profile": "architecture",
+      "trisBefore": 220,
+      "trisAfter": 1332,
+      "sizeBeforeKB": 6.8,
+      "sizeAfterKB": 55.0
+    },
+    {
+      "file": "realm_light_mirror.glb",
+      "profile": "architecture",
+      "trisBefore": 1616,
+      "trisAfter": 5144,
+      "sizeBeforeKB": 81.6,
+      "sizeAfterKB": 284.9
+    },
+    {
+      "file": "realm_lotus_bridge.glb",
+      "profile": "organic",
+      "trisBefore": 428,
+      "trisAfter": 2568,
+      "sizeBeforeKB": 14.5,
+      "sizeAfterKB": 90.2
+    },
+    {
+      "file": "realm_resonance_bell.glb",
+      "profile": "architecture",
+      "trisBefore": 128,
+      "trisAfter": 896,
+      "sizeBeforeKB": 5.0,
+      "sizeAfterKB": 40.3
+    },
+    {
+      "file": "realm_sluice_stele.glb",
+      "profile": "architecture",
+      "trisBefore": 144,
+      "trisAfter": 720,
+      "sizeBeforeKB": 9.1,
+      "sizeAfterKB": 54.6
+    },
+    {
+      "file": "realm_spirit_raft.glb",
+      "profile": "architecture",
+      "trisBefore": 1776,
+      "trisAfter": 10896,
+      "sizeBeforeKB": 39.8,
+      "sizeAfterKB": 565.6
+    },
+    {
+      "file": "realm_star_fish.glb",
+      "profile": "organic",
+      "trisBefore": 116,
+      "trisAfter": 696,
+      "sizeBeforeKB": 3.3,
+      "sizeAfterKB": 24.4
+    },
+    {
+      "file": "resident_fox.glb",
+      "profile": "organic",
+      "trisBefore": 684,
+      "trisAfter": 4104,
+      "sizeBeforeKB": 32.4,
+      "sizeAfterKB": 170.4
+    },
+    {
+      "file": "resident_turtle.glb",
+      "profile": "organic",
+      "trisBefore": 2776,
+      "trisAfter": 16656,
+      "sizeBeforeKB": 133.5,
+      "sizeAfterKB": 645.6
+    },
+    {
+      "file": "rock_boulder_a.glb",
+      "profile": "natural_scan",
+      "trisBefore": 340,
+      "trisAfter": 340,
+      "sizeBeforeKB": 8.4,
+      "sizeAfterKB": 16.5
+    },
+    {
+      "file": "rock_boulder_b.glb",
+      "profile": "natural_scan",
+      "trisBefore": 340,
+      "trisAfter": 340,
+      "sizeBeforeKB": 8.4,
+      "sizeAfterKB": 16.0
+    },
+    {
+      "file": "rock_boulder_c.glb",
+      "profile": "natural_scan",
+      "trisBefore": 340,
+      "trisAfter": 340,
+      "sizeBeforeKB": 8.4,
+      "sizeAfterKB": 17.3
+    },
+    {
+      "file": "rock_cliff.glb",
+      "profile": "natural_scan",
+      "trisBefore": 560,
+      "trisAfter": 560,
+      "sizeBeforeKB": 13.1,
+      "sizeAfterKB": 25.8
+    },
+    {
+      "file": "rock_crag.glb",
+      "profile": "natural_scan",
+      "trisBefore": 440,
+      "trisAfter": 440,
+      "sizeBeforeKB": 10.5,
+      "sizeAfterKB": 23.9
+    },
+    {
+      "file": "seat_rock.glb",
+      "profile": "natural_scan",
+      "trisBefore": 320,
+      "trisAfter": 320,
+      "sizeBeforeKB": 8.1,
+      "sizeAfterKB": 14.2
+    },
+    {
+      "file": "traveler_v2_cloak.glb",
+      "profile": "organic",
+      "trisBefore": 676,
+      "trisAfter": 4056,
+      "sizeBeforeKB": 23.6,
+      "sizeAfterKB": 132.8
+    },
+    {
+      "file": "traveler_v2_hood.glb",
+      "profile": "organic",
+      "trisBefore": 1168,
+      "trisAfter": 7008,
+      "sizeBeforeKB": 32.4,
+      "sizeAfterKB": 210.4
+    },
+    {
+      "file": "traveler_v2_lantern.glb",
+      "profile": "organic",
+      "trisBefore": 204,
+      "trisAfter": 1224,
+      "sizeBeforeKB": 14.9,
+      "sizeAfterKB": 51.5
+    },
+    {
+      "file": "tree_stump.glb",
+      "profile": "natural_scan",
+      "trisBefore": 520,
+      "trisAfter": 520,
+      "sizeBeforeKB": 24.7,
+      "sizeAfterKB": 29.5
+    }
+  ]
+}

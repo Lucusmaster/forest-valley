@@ -195,17 +195,13 @@ def normalize_bounds(obj, center_xy=True, z_mode="center", target_radius=1.0, z_
     obj.data.update()
 
 
-def set_smooth_and_strip_materials(obj, keep_uv=True):
+def set_smooth_shading(obj):
     mesh = obj.data
     for p in mesh.polygons:
         p.use_smooth = True
-    mesh.materials.clear()
-    if not keep_uv:
-        while mesh.uv_layers:
-            mesh.uv_layers.remove(mesh.uv_layers[0])
 
 
-def export_glb(objs, out_name, export_materials="NONE"):
+def export_glb(objs, out_name, export_materials="EXPORT"):
     bpy.ops.object.select_all(action="DESELECT")
     for o in objs:
         o.select_set(True)
@@ -218,6 +214,8 @@ def export_glb(objs, out_name, export_materials="NONE"):
         export_yup=True,
         export_apply=True,
         export_materials=export_materials,
+        export_image_format="WEBP",
+        export_image_quality=85,
         export_vertex_color="ACTIVE",
         export_active_vertex_color_when_no_material=True,
     )
@@ -236,7 +234,7 @@ def process_rock_cliff():
         if o != obj:
             bpy.data.objects.remove(o, do_unlink=True)
     img = find_diffuse_image(obj)
-    decimate_object(obj, 560, watertight=True, remesh_voxel=0.055)
+    decimate_object(obj, 560, watertight=True, remesh_voxel=0.0)
     # Normalize to match ravine strata(): height ~ 0..1.05, width/depth ~ [-1, 1]
     bpy.context.view_layer.objects.active = obj
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
@@ -269,8 +267,8 @@ def process_rock_cliff():
 
     sample_image_to_vertex_colors(obj, img, rock_tint)
     apply_curvature_ao_to_vcol(obj)
-    set_smooth_and_strip_materials(obj, keep_uv=True)
-    export_glb([obj], "rock_cliff.glb", "NONE")
+    set_smooth_shading(obj)
+    export_glb([obj], "rock_cliff.glb", "EXPORT")
 
     # Closed 3D crag variant from rock_moss_set_01_rock01
     clear_scene()
@@ -280,7 +278,7 @@ def process_rock_cliff():
         if o != crag:
             bpy.data.objects.remove(o, do_unlink=True)
     c_img = find_diffuse_image(crag)
-    decimate_object(crag, 440, watertight=True, remesh_voxel=0.055)
+    decimate_object(crag, 440, watertight=True, remesh_voxel=0.0)
     bpy.context.view_layer.objects.active = crag
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     c_verts = crag.data.vertices
@@ -299,8 +297,8 @@ def process_rock_cliff():
     crag.data.update()
     sample_image_to_vertex_colors(crag, c_img, rock_tint)
     apply_curvature_ao_to_vcol(crag)
-    set_smooth_and_strip_materials(crag, keep_uv=True)
-    export_glb([crag], "rock_crag.glb", "NONE")
+    set_smooth_shading(crag)
+    export_glb([crag], "rock_crag.glb", "EXPORT")
 
 
 def process_boulders():
@@ -326,12 +324,12 @@ def process_boulders():
             if o != target:
                 bpy.data.objects.remove(o, do_unlink=True)
         img = find_diffuse_image(target)
-        decimate_object(target, 340, watertight=True, remesh_voxel=0.055)
+        decimate_object(target, 340, watertight=True, remesh_voxel=0.0)
         normalize_bounds(target, center_xy=True, z_mode="center", target_radius=1.0)
         sample_image_to_vertex_colors(target, img, boulder_tint)
         apply_curvature_ao_to_vcol(target)
-        set_smooth_and_strip_materials(target, keep_uv=True)
-        export_glb([target], out_name, "NONE")
+        set_smooth_shading(target)
+        export_glb([target], out_name, "EXPORT")
 
 
 def process_dead_trunk_and_stump():
@@ -365,8 +363,8 @@ def process_dead_trunk_and_stump():
 
     sample_image_to_vertex_colors(obj, img, bark_tint)
     apply_curvature_ao_to_vcol(obj)
-    set_smooth_and_strip_materials(obj, keep_uv=True)
-    export_glb([obj], "fallen_log.glb", "NONE")
+    set_smooth_shading(obj)
+    export_glb([obj], "fallen_log.glb", "EXPORT")
 
     # Tree stump: natural height ~ 0.6m, diameter ~ 1.4m, bottom at z=-0.06 so it sinks cleanly into slope
     clear_scene()
@@ -389,8 +387,8 @@ def process_dead_trunk_and_stump():
     obj.data.update()
     sample_image_to_vertex_colors(obj, img, bark_tint)
     apply_curvature_ao_to_vcol(obj)
-    set_smooth_and_strip_materials(obj, keep_uv=True)
-    export_glb([obj], "tree_stump.glb", "NONE")
+    set_smooth_shading(obj)
+    export_glb([obj], "tree_stump.glb", "EXPORT")
 
 
 def process_lantern():

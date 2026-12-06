@@ -1,4 +1,5 @@
 import * as T from "three";
+import { fitModel } from "./scene-model-placement.js";
 import { applyContactGradient, matte, part, rounded, sculpture, stroke, turned } from "./sculpt-kit.js";
 import { freezeLocalTransform, mergeRigidParts } from "./static-meshes.js";
 
@@ -123,6 +124,13 @@ export function sculptResident(id, spec, tracked) {
     }
   }
   for (const group of [body, head, tail]) mergeRigidParts(group, group.children.filter(p => p.isMesh), tracked);
-  return { root, body, head, tail, ears, legs, leftEye: eyes.userData[-1], rightEye: eyes.userData[1] };
+  function setModel(source) {
+    // These GLBs are rigid sculptures. Keep the original pivots for scene motion and anchors.
+    const model = fitModel(source, turtle ? [.96, .68, 1.38] : [.64, 1.03, 1.52], Math.PI / 2);
+    if (!model) return;
+    for (const child of [...body.children, head, tail, ...legs]) child.visible = false;
+    body.add(model);
+  }
+  return { root, body, head, tail, ears, legs, leftEye: eyes.userData[-1], rightEye: eyes.userData[1], setModel };
 }
 

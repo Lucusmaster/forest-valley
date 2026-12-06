@@ -130,6 +130,7 @@ export function addForageCamp(scene, save, track, surfaces, reducedMotion, makeC
   fire.name = "camp fire ring";
   const fireEffect = addCampfire(fire, track, rock, mats.pale, surfaces.barkMaterial, lightPool);
   mergeRigidParts(fire, fire.children.filter(mesh => mesh.isMesh && !mesh.material.transparent), track);
+  const fireFallback = fire.children.filter(mesh => mesh.isMesh && !mesh.material.transparent);
   const shelter = new T.Group();
   shelter.name = "camp shelter";
   const postGeo = new T.CylinderGeometry(.065, .078, 2.55, 8);
@@ -148,7 +149,7 @@ export function addForageCamp(scene, save, track, surfaces, reducedMotion, makeC
   freezeLocalTransform(shelter);
   fire.add(shelter);
   const seat = at("seat");
-  campStump(seat, surfaces.barkMaterial, track, .50, .46);
+  const setSeatModel = campStump(seat, surfaces.barkMaterial, track, .50, .46);
   const cushion = part(seat, turned([[0,-.066],[.70,-.066],[.91,-.047],[1,-.008],[.97,.051],[.83,.092],[.47,.111],[0,.116]],42),
     new T.MeshStandardMaterial({ color:0xb88b54, roughness:.97 }), 0,.504,0,.48,1,.46);
   freezeLocalTransform(cushion);
@@ -285,7 +286,7 @@ export function addForageCamp(scene, save, track, surfaces, reducedMotion, makeC
   });
   tea.rotation.y = -.42;
   const craftStand = at("craft");
-  campStump(craftStand, surfaces.barkMaterial, track, .56, .56);
+  const setCraftModel = campStump(craftStand, surfaces.barkMaterial, track, .56, .56);
   freezeLocalTransform(craftStand);
   const pickups = Object.keys(materials).concat(Object.keys(materials)).map(id => {
     const parent = group();
@@ -323,6 +324,11 @@ export function addForageCamp(scene, save, track, surfaces, reducedMotion, makeC
   return {
     get points() { return points; },
     syncPickups,
+    setModels(scenes) {
+      setSeatModel(scenes.camp_hearth_stump);
+      setCraftModel(scenes.camp_hearth_stump);
+      fireEffect.setModel(scenes.camp_campfire_ring, fireFallback);
+    },
     stats: fireEffect.stats,
     teapotVisible: () => tea.visible,
     easelStats: () => ({ ...cardState, standCardSources: [...cardState.standCardSources] }),

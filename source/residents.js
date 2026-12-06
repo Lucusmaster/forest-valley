@@ -327,7 +327,11 @@ export function addResidents(scene, tracked, reducedMotion) {
     const f = progress % 1, x = a[0] + (b[0] - a[0]) * f, z = a[1] + (b[1] - a[1]) * f;
     firefly.position.set(x, walkHeight(x,z) + 1.1 + (still ? 0 : Math.sin(t * 3) * .12), z);
   }
-  return { states, list, beacons, update, stats: () => Object.fromEntries(animals.map(({ id,state,sculptedParts,leftEye }) => [id, {
+  return { states, list, beacons, update,
+    setModels(scenes) {
+      for (const resident of animals) resident.setModel(scenes[`resident_${resident.id}`]);
+    },
+    stats: () => Object.fromEntries(animals.map(({ id,state,sculptedParts,leftEye }) => [id, {
     mode:state.mode, x:state.currentX, z:state.currentZ, moving:state.moving, anchor:state.anchor,
     sculptedParts, eyelid:leftEye.scale.y,
   }])) };

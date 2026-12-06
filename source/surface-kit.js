@@ -2,6 +2,7 @@ import { skyHeading, skyShader, sunDirection } from "./valley-sky.js";
 import { lakeStillness, moonLakeZ, riverEnd, riverStart, waterLevel, waterfalls, worldEdge } from "./terrain.js";
 import { waterfallFoot } from "./ravine.js";
 import { injectPhotorealForestSurface } from "./overworld-photoreal-fx.js";
+import { loadPhotogrammetryPbrSet, applyAntiTilingMicroDetail } from "./pbr-surface-loader.js";
 
 // The local moss and slate tiles are complemented by procedural grain for wood and bark.
 export function createSurfaceKit(
@@ -400,8 +401,10 @@ export function createSurfaceKit(
     }
   });
   function terrainFinish(material, isTrail) {
+    const detailMapUniform = { value: isTrail ? trailMap.map : soilMap };
+    material.userData.detailMapUniform = detailMapUniform;
     material.onBeforeCompile = (shader) => {
-      shader.uniforms.detailMap = { value: isTrail ? trailMap.map : soilMap };
+      shader.uniforms.detailMap = detailMapUniform;
       shader.uniforms.valleyWetness = wetness;
       shader.uniforms.valleyFrost = frost;
       const surfaceVarying = isTrail ? "varying float vTread; varying vec2 vHabitat;" : "varying vec3 vStoneNormal;";
@@ -583,6 +586,73 @@ export function createSurfaceKit(
     );
   };
   barkMaterial.customProgramCacheKey = () => "valley-organic-bark-v3";
+
+  applyAntiTilingMicroDetail(groundMaterial, { microScale: 5.5, microStrength: 0.26 });
+  applyAntiTilingMicroDetail(rockMaterial, { microScale: 6.2, microStrength: 0.28 });
+  applyAntiTilingMicroDetail(woodMaterial, { microScale: 7.0, microStrength: 0.22 });
+  applyAntiTilingMicroDetail(barkMaterial, { microScale: 6.8, microStrength: 0.24 });
+
+  // Asynchronously upgrade core natural materials to 1K CC0 WebP photogrammetry PBR sets
+  // (gracefully keeps procedural fallbacks if assets have not been fetched).
+  const trackPbrSet = (set) => {
+    if (!set) return null;
+    keep(set.map);
+    keep(set.normalMap);
+    keep(set.aoMap);
+    return set;
+  };
+  Promise.all([
+    loadPhotogrammetryPbrSet("./assets/pbr/forest_ground", { repeat: 1, anisotropy: 8 }).then(trackPbrSet),
+    loadPhotogrammetryPbrSet("./assets/pbr/gravel_trail", { repeat: 1, anisotropy: 8 }).then(trackPbrSet),
+    loadPhotogrammetryPbrSet("./assets/pbr/mossy_slate", { repeat: 1, anisotropy: 8 }).then(trackPbrSet),
+    loadPhotogrammetryPbrSet("./assets/pbr/weathered_wood", { repeat: 1, anisotropy: 8 }).then(trackPbrSet),
+    loadPhotogrammetryPbrSet("./assets/pbr/pine_bark", { repeat: 1, anisotropy: 8 }).then(trackPbrSet),
+  ]).then(([forestGround, gravelTrail, mossySlate, weatheredWood, pineBark]) => {
+    if (forestGround) {
+      groundMaterial.map = forestGround.map;
+      groundMaterial.aoMap = forestGround.aoMap;
+      groundMaterial.aoMapIntensity = 0.65;
+      groundMaterial.needsUpdate = true;
+    }
+    if (gravelTrail) {
+      if (groundMaterial.userData.detailMapUniform) {
+        groundMaterial.userData.detailMapUniform.value = gravelTrail.map;
+      }
+      groundMaterial.normalMap = gravelTrail.normalMap;
+      groundMaterial.roughnessMap = gravelTrail.roughnessMap;
+      groundMaterial.needsUpdate = true;
+    }
+    if (mossySlate) {
+      rockMaterial.map = mossySlate.map;
+      rockMaterial.bumpMap = mossySlate.map;
+      rockMaterial.normalMap = mossySlate.normalMap;
+      rockMaterial.normalScale = new T.Vector2(0.85, 0.85);
+      rockMaterial.aoMap = mossySlate.aoMap;
+      rockMaterial.aoMapIntensity = 0.72;
+      rockMaterial.roughnessMap = mossySlate.roughnessMap;
+      rockMaterial.needsUpdate = true;
+    }
+    if (weatheredWood) {
+      woodMaterial.map = weatheredWood.map;
+      woodMaterial.normalMap = weatheredWood.normalMap;
+      woodMaterial.normalScale = new T.Vector2(0.78, 0.78);
+      woodMaterial.aoMap = weatheredWood.aoMap;
+      woodMaterial.aoMapIntensity = 0.68;
+      woodMaterial.roughnessMap = weatheredWood.roughnessMap;
+      woodMaterial.roughness = 1.0;
+      woodMaterial.needsUpdate = true;
+    }
+    if (pineBark) {
+      barkMaterial.map = pineBark.map;
+      barkMaterial.normalMap = pineBark.normalMap;
+      barkMaterial.normalScale = new T.Vector2(0.92, 0.92);
+      barkMaterial.aoMap = pineBark.aoMap;
+      barkMaterial.aoMapIntensity = 0.75;
+      barkMaterial.roughnessMap = pineBark.roughnessMap;
+      barkMaterial.roughness = 1.0;
+      barkMaterial.needsUpdate = true;
+    }
+  });
 
   let waterScene;
   const impacts = Array.from({ length: 6 }, () => new T.Vector4(0, 0, -100, 0));

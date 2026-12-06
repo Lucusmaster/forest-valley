@@ -7,7 +7,12 @@ import realm_crystal_cluster from "./models/realm_crystal_cluster.glb";
 import realm_spirit_raft from "./models/realm_spirit_raft.glb";
 import realm_star_fish from "./models/realm_star_fish.glb";
 
+import realm_lotus_bridge from "./models/realm_lotus_bridge.glb";
+import realm_astrolabe from "./models/realm_astrolabe.glb";
+
 export const ASSET_URLS = {
+  realm_lotus_bridge,
+  realm_astrolabe,
   realm_central_tower,
   realm_light_mirror,
   realm_sluice_stele,

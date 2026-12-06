@@ -1,0 +1,52 @@
+{
+  "hdri": {
+    "morning": "./assets/hdri/morning.hdr",
+    "day": "./assets/hdri/day.hdr",
+    "dusk": "./assets/hdri/dusk.hdr",
+    "twilight": "./assets/hdri/twilight.hdr"
+  },
+  "pbr": {
+    "forest_ground": {
+      "albedo": "./assets/pbr/forest_ground/albedo.webp",
+      "normal": "./assets/pbr/forest_ground/normal.webp",
+      "orm": "./assets/pbr/forest_ground/orm.webp",
+      "source": "https://polyhaven.com/a/forest_leaves_02",
+      "license": "CC0 1.0"
+    },
+    "gravel_trail": {
+      "albedo": "./assets/pbr/gravel_trail/albedo.webp",
+      "normal": "./assets/pbr/gravel_trail/normal.webp",
+      "orm": "./assets/pbr/gravel_trail/orm.webp",
+      "source": "https://polyhaven.com/a/gravel_embedded_concrete",
+      "license": "CC0 1.0"
+    },
+    "pine_bark": {
+      "albedo": "./assets/pbr/pine_bark/albedo.webp",
+      "normal": "./assets/pbr/pine_bark/normal.webp",
+      "orm": "./assets/pbr/pine_bark/orm.webp",
+      "source": "https://polyhaven.com/a/bark_brown_02",
+      "license": "CC0 1.0"
+    },
+    "weathered_wood": {
+      "albedo": "./assets/pbr/weathered_wood/albedo.webp",
+      "normal": "./assets/pbr/weathered_wood/normal.webp",
+      "orm": "./assets/pbr/weathered_wood/orm.webp",
+      "source": "https://polyhaven.com/a/weathered_brown_planks",
+      "license": "CC0 1.0"
+    },
+    "mossy_slate": {
+      "albedo": "./assets/pbr/mossy_slate/albedo.webp",
+      "normal": "./assets/pbr/mossy_slate/normal.webp",
+      "orm": "./assets/pbr/mossy_slate/orm.webp",
+      "source": "https://polyhaven.com/a/mossy_rock",
+      "license": "CC0 1.0"
+    },
+    "temple_stone": {
+      "albedo": "./assets/pbr/temple_stone/albedo.webp",
+      "normal": "./assets/pbr/temple_stone/normal.webp",
+      "orm": "./assets/pbr/temple_stone/orm.webp",
+      "source": "https://polyhaven.com/a/mossy_stone_wall",
+      "license": "CC0 1.0"
+    }
+  }
+}

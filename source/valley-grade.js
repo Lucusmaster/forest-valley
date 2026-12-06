@@ -1,6 +1,7 @@
 import {
   BufferGeometry,
   Camera,
+  DepthTexture,
   Float32BufferAttribute,
   HalfFloatType,
   Mesh,
@@ -8,10 +9,12 @@ import {
   Scene,
   ShaderMaterial,
   UnsignedByteType,
+  UnsignedIntType,
   Vector2,
   Vector3,
   WebGLRenderTarget,
 } from "three";
+import { createValleyGtaoMaterial } from "./valley-gtao-pass.js";
 
 const fullscreen = `
   varying vec2 vUv;
@@ -184,11 +187,16 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
   const samples = desired >= 4 && sampleCounts?.includes(4)
     ? 4
     : desired >= 2 && sampleCounts?.includes(2) ? 2 : 0;
+  const gtaoEnabled = !mobile;
+  const depthTexture = gtaoEnabled ? new DepthTexture(1, 1, UnsignedIntType) : null;
   const sceneFrame = new WebGLRenderTarget(1, 1, {
     type,
     samples,
-    resolveDepthBuffer: false,
+    depthTexture,
+    resolveDepthBuffer: gtaoEnabled,
   });
+  const gtaoFrame = gtaoEnabled ? new WebGLRenderTarget(1, 1, { type, depthBuffer: false }) : null;
+  const gtaoPass = gtaoEnabled ? createValleyGtaoMaterial({ radius: 1.15, intensity: 0.72, bias: 0.035 }) : null;
   const glow = new WebGLRenderTarget(1, 1, { type, depthBuffer: false });
   const blurBuffer = new WebGLRenderTarget(1, 1, { type, depthBuffer: false });
   const pixel = new Vector2();
@@ -252,6 +260,10 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
     const fh = Math.max(1, Math.round(height * scale));
     sceneFrame.setSize(fw, fh);
     framePixel.set(1 / fw, 1 / fh);
+    if (gtaoFrame && gtaoPass) {
+      gtaoFrame.setSize(fw, fh);
+      gtaoPass.uniforms.uResolution.value.set(fw, fh);
+    }
 
     const glowScale = Math.min(
       scale * (mobile ? 0.19 : 0.25),
@@ -282,6 +294,18 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
         renderer.render(scene, camera);
 
         renderer.autoClear = false;
+        let activeFrameTex = sceneFrame.texture;
+        if (gtaoEnabled && gtaoPass && gtaoFrame && sceneFrame.depthTexture) {
+          gtaoPass.uniforms.tScene.value = sceneFrame.texture;
+          gtaoPass.uniforms.tDepth.value = sceneFrame.depthTexture;
+          gtaoPass.uniforms.uNear.value = camera.near;
+          gtaoPass.uniforms.uFar.value = camera.far;
+          draw(gtaoPass, gtaoFrame);
+          activeFrameTex = gtaoFrame.texture;
+        }
+        extract.uniforms.frame.value = activeFrameTex;
+        composite.uniforms.frame.value = activeFrameTex;
+
         if (bloomEnabled) {
           draw(extract, glow);
 
@@ -325,6 +349,7 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
       fastPath = next;
       if (fastPath) {
         sceneFrame.dispose();
+        gtaoFrame?.dispose();
         glow.dispose();
         blurBuffer.dispose();
       } else applyResize();
@@ -350,6 +375,9 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
 
     dispose() {
       sceneFrame.dispose();
+      depthTexture?.dispose();
+      gtaoFrame?.dispose();
+      gtaoPass?.dispose();
       glow.dispose();
       blurBuffer.dispose();
       extract.dispose();

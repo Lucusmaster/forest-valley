@@ -1,4 +1,5 @@
 import * as T from "three";
+import { fitModel } from "./scene-model-placement.js";
 import { registerAttachedLight } from "./light-pool.js";
 import { matte, part, rounded, sculpture, stroke, turned } from "./sculpt-kit.js";
 import { freezeLocalTransform, mergeRigidParts } from "./static-meshes.js";
@@ -39,7 +40,14 @@ export function campStump(root, material, tracked, width, height) {
     }
     part(root,new T.TubeGeometry(new T.CatmullRomCurve3(line,true),36,.0045,4,true),rings,0,0,0);
   }
-  mergeRigidParts(root,root.children.slice(),tracked);
+  mergeRigidParts(root, root.children.slice(), tracked);
+  const fallbackParts = root.children.slice();
+  return source => {
+    const model = fitModel(source, [2 * width, height, 1.82 * width]);
+    if (!model) return;
+    for (const part of fallbackParts) part.visible = false;
+    root.add(model);
+  };
 }
 
 export function forageModels(tracked) {
@@ -230,8 +238,23 @@ export function addCampfire(fire, tracked, orb, wood, bark, lightPool) {
   fire.add(embers);
   for (const resource of [embersGeo,emberMat,flameGeo,fireMat]) tracked.add(resource);
   let lightIntensity = 0;
+  let modelEmber;
+  let modelEmberIntensity = 0;
   registerAttachedLight(lightPool, fire, "camp-fire", [0, .74, 0], 0xffa958, 6, () => lightIntensity);
   return {
+    setModel(source, fallback) {
+      const model = fitModel(source, [1.8, .31, 1.8]);
+      if (!model) return;
+      model.traverse(part => {
+        if (part.isMesh && part.material.name === "EmberBed") modelEmber = part.material;
+      });
+      if (modelEmber) {
+        modelEmberIntensity = modelEmber.emissiveIntensity;
+        modelEmber.emissiveIntensity = modelEmberIntensity * shared.strength.value;
+      }
+      for (const part of fallback) part.visible = false;
+      fire.add(model);
+    },
     update(t,dt,lit,wind,reduced) {
       const target=lit?1:0;
       shared.strength.value=T.MathUtils.clamp(shared.strength.value+Math.sign(target-shared.strength.value)*Math.min(dt*1.75,Math.abs(target-shared.strength.value)),0,1);
@@ -240,6 +263,7 @@ export function addCampfire(fire, tracked, orb, wood, bark, lightPool) {
       shared.wind.value=reduced?0:wind;
       flames[0].visible=flames[1].visible=embers.visible=heat>.005;
       coal.emissiveIntensity=heat*(.68+(reduced?0:.14*Math.sin(t*4.1)));
+      if (modelEmber) modelEmber.emissiveIntensity = heat * modelEmberIntensity;
       lightIntensity=heat*(5.1+(reduced?0:.64*Math.sin(t*6.2)+.31*Math.sin(t*11.1)));
     },
     stats:()=>({ strength:shared.strength.value, flameShader:flames[0].visible&&flames[0].material.isShaderMaterial,

@@ -8,6 +8,7 @@
  */
 
 import * as T from "three";
+import { cloneModel } from "./scene-model-placement.js";
 
 export function buildCrystalClusterGeometry() {
   const spires = [
@@ -298,23 +299,50 @@ export function buildCelestialAstrolabe(bronzeMat, glowGoldMat, glowCyanMat) {
   base.position.y = 0.3;
   group.add(base);
 
+  const ringMeshes = [], pointers = [];
   const rings = [0, 1, 2].map((i) => {
     const r = 1.15 + i * 0.45;
-    const ring = new T.Mesh(new T.TorusGeometry(r, 0.08, 10, 36), i === 1 ? glowGoldMat : bronzeMat);
+    const ring = new T.Group();
+    const mesh = new T.Mesh(new T.TorusGeometry(r, 0.08, 10, 36), i === 1 ? glowGoldMat : bronzeMat);
+    ringMeshes.push(mesh);
+    ring.add(mesh);
     ring.position.y = 2.4;
     // Pointer gem on each ring to visualize alignment
     const gem = new T.Mesh(new T.OctahedronGeometry(0.16, 0), glowCyanMat);
     gem.position.set(r, 0, 0);
+    pointers.push(gem);
     ring.add(gem);
     group.add(ring);
     return ring;
   });
 
-  const heart = new T.Mesh(new T.OctahedronGeometry(0.42, 1), glowGoldMat);
+  const heart = new T.Group();
+  const heartMesh = new T.Mesh(new T.OctahedronGeometry(0.42, 1), glowGoldMat);
+  heart.add(heartMesh);
   heart.position.y = 2.4;
   group.add(heart);
 
-  return { group, rings, heart };
+  return {
+    group, rings, heart,
+    setModel(source) {
+      if (!source) return;
+      const model = cloneModel(source);
+      const authoredRings = rings.map((_, i) => model.getObjectByName(`AstrolabeRing_${i}`));
+      const authoredHeart = model.getObjectByName("AstrolabeHeart");
+      if (!authoredHeart || authoredRings.some(ring => !ring)) return;
+      authoredRings.forEach((mesh, i) => {
+        mesh.position.y -= rings[i].position.y;
+        mesh.rotateX(Math.PI / 2);
+        rings[i].add(mesh);
+        ringMeshes[i].visible = false;
+        pointers[i].position.x = [1.15, 1.62, 2.10][i];
+      });
+      authoredHeart.position.y -= heart.position.y;
+      heart.add(authoredHeart);
+      heartMesh.visible = base.visible = false;
+      group.add(model);
+    },
+  };
 }
 
 /** V6: Spiraling Updraft Wind Vortex Pillar (lifts player smoothly to upper cavern ledges!) */

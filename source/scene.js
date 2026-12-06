@@ -8,6 +8,7 @@ import { ATMOSPHERE_PRESETS, createAtmosphereController } from "./atmosphere.js"
 import { createTightShadowTracker, createSunlitDustMotes, AutoExposureController } from "./overworld-photoreal-fx.js";
 import { addValleyWeatherFX } from "./valley-weather-fx.js";
 import { createValleyEnvironment } from "./valley-ibl.js";
+import { createRealHdriEnvironment } from "./valley-ibl-hdri.js";
 import { detectDeviceProfile, qualityDpr } from "./device-profile.js";
 import { createLightPool, registerAttachedLight } from "./light-pool.js";
 import { ZoneStreamer } from "./zone-streamer.js";
@@ -192,7 +193,8 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   );
   skyBounce.position.set(-31, 25, 34);
   scene.add(hemi, sun, sun.target, skyBounce, sunlitDust.points);
-  const valleyEnv = createValleyEnvironment(renderer, tracked);
+  const proceduralEnv = createValleyEnvironment(renderer, tracked);
+  const valleyEnv = createRealHdriEnvironment(renderer, proceduralEnv);
   valleyEnv.apply(scene, atmosphere.getPresetId(), ATMOSPHERE_PRESETS[atmosphere.getPresetId()]?.iblIntensity ?? 0.85);
 
   const textureLoader = new T.TextureLoader();
@@ -660,7 +662,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   for (const [x, y, z, intensity] of lamps) {
     registerLamp(scene, `entry:${z}`, [x, y, z], "#ffac58", 6, intensity);
   }
-  buildGardenBridge(scene, surfaces, { wood, post, metal, amberGlass }, colliders, registerLamp, tracked);
+  const gardenBridge = buildGardenBridge(scene, surfaces, { wood, post, metal, amberGlass }, colliders, registerLamp, tracked);
   function sign(x, z, angle, labels) {
     const y = ground(x, z);
     beam(x, y + 1.08, z, 0.18, 2.24, 0.17, post);
@@ -940,6 +942,12 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   const residentLife = addResidents(scene, tracked, calmMotion);
   const forageCamp = addForageCamp(scene, options.save, tracked, surfaces, calmMotion, makeCard, lightPool);
   const garden = addGardenArtistry(scene, { track: tracked, colliders, surfaces, reducedMotion, onKnock: options.onBambooKnock, lightPool });
+  loadModels(({ scenes }) => {
+    gardenBridge.setPostModel(scenes.garden_bridge_post);
+    residentLife.setModels(scenes);
+    forageCamp.setModels(scenes);
+    garden.setLanternModel(scenes.garden_stone_lantern);
+  });
   const mountMaples = createGardenMaples(surfaces, tracked, reducedMotion);
   const northLeaves = new T.Group();
   scene.add(northLeaves);
@@ -1012,7 +1020,10 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     if (realmLoading) return realmLoading;
     preloadModels({ realm: true }).then(({ scenes }) => {
       realmModels = scenes;
-      if (!disposed) secretRealm?.setModels(scenes);
+      if (!disposed && secretRealm) {
+        secretRealm.setModels(scenes);
+        scheduleCollectResources();
+      }
     }).catch(error => console.warn("Realm models unavailable", error));
     return realmLoading = import("./secret-realm-level.js").then(({ createSecretRealmSystem }) => {
       if (disposed) return null;
@@ -1829,6 +1840,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     grade.dispose();
     lightPool.dispose();
     valleyEnv.dispose();
+    proceduralEnv.dispose();
     sun.shadow.dispose();
     renderer.dispose();
     renderer.forceContextLoss();

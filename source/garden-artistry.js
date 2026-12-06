@@ -1,4 +1,5 @@
 import * as T from "three";
+import { fitModel } from "./scene-model-placement.js";
 import { registerAttachedLight } from "./light-pool.js";
 import { clamp, moonGate, riverHalfWidth, riverX, rng, southPaths, tarotStand, walkHeight, waterfalls } from "./terrain.js";
 import { matte, part, stroke, turned } from "./sculpt-kit.js";
@@ -941,6 +942,7 @@ function addStoneLantern(scene, point, { stone, stoneTint }, box, track, collide
   track.add(paper);
   freezeLocalTransform(core);
   let glow = 0;
+  let modelLamp;
   registerAttachedLight(lightPool, root, `garden:${point.x}:${point.z}`, [0, 1.30, .32], "#ffdca2", 4.5, () => glow);
   freezeLocalTransform(root);
   colliders.push([point.x, point.z, .37 * point.scale]);
@@ -948,8 +950,25 @@ function addStoneLantern(scene, point, { stone, stoneTint }, box, track, collide
   return {
     x: point.x, z: point.z, anchor: [point.x, point.y + point.scale * 1.27, point.z],
     override: null, amount: 0,
+    setModel(source) {
+      const model = fitModel(source, [1.02, 1.965, 1.02]);
+      const firebox = model?.getObjectByName("LanternFirebox");
+      if (!firebox?.isMesh) return;
+      // The exported masonry encloses the firebox. Expose the lamp face.
+      firebox.scale.x *= 1.36;
+      firebox.scale.z *= 1.36;
+      modelLamp = firebox.material;
+      modelLamp.color.copy(paper.color);
+      modelLamp.emissiveIntensity = paper.emissiveIntensity;
+      masonry.visible = core.visible = false;
+      root.add(model);
+    },
     setGlow(value) {
       paper.color.copy(unlit).lerp(warm, value);
+      if (modelLamp) {
+        modelLamp.color.copy(paper.color);
+        modelLamp.emissiveIntensity = value * 1.02;
+      }
       paper.emissiveIntensity = value * 1.02;
       glow = value * 2.65;
     },
@@ -1123,6 +1142,9 @@ export function addGardenArtistry(scene, { track, colliders, surfaces, reducedMo
   }
   return {
     lights, rocker, isLit, toggleLantern, pour,
+    setLanternModel(source) {
+      for (const light of lights) light.setModel(source);
+    },
     stats: () => ({ lanterns: lights.map(isLit), pouring: !struck }),
     update(time, dt, mood, wind, x, z) {
       const calm = reducedMotion.matches;

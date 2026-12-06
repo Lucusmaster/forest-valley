@@ -1,4 +1,5 @@
 import * as T from "three";
+export { cloneModel } from "./scene-model-placement.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 import heronURL from "./models/heron.glb";
@@ -24,6 +25,22 @@ import lanternURL from "./models/lantern.glb";
 import travelerV2CloakURL from "./models/traveler_v2_cloak.glb";
 import travelerV2HoodURL from "./models/traveler_v2_hood.glb";
 import travelerV2LanternURL from "./models/traveler_v2_lantern.glb";
+
+import resident_turtle from "./models/resident_turtle.glb";
+import resident_fox from "./models/resident_fox.glb";
+import camp_hearth_stump from "./models/camp_hearth_stump.glb";
+import camp_campfire_ring from "./models/camp_campfire_ring.glb";
+import garden_stone_lantern from "./models/garden_stone_lantern.glb";
+import garden_bridge_post from "./models/garden_bridge_post.glb";
+
+const OPTIONAL_ASSET_URLS = {
+  resident_turtle,
+  resident_fox,
+  camp_hearth_stump,
+  camp_campfire_ring,
+  garden_stone_lantern,
+  garden_bridge_post,
+};
 
 const ASSET_URLS = {
   heron: heronURL,
@@ -182,7 +199,7 @@ export function preloadModels({ realm = false } = {}) {
   }
   if (cache) return Promise.resolve(cache);
   if (loadingPromise) return loadingPromise;
-  loadingPromise = loadModelScenes(Object.entries(ASSET_URLS)).then(async scenes => {
+  loadingPromise = loadModelScenes(Object.entries({ ...ASSET_URLS, ...OPTIONAL_ASSET_URLS })).then(async scenes => {
     prepareGLBMaterials(scenes.heron, { minRoughness: 0.18, doubleSide: true, emissive: "#524c3e", emissiveIntensity: 0.08 });
     prepareGLBMaterials(scenes.fishGudgeon, { minRoughness: 0.18, doubleSide: true, emissive: "#28362e", emissiveIntensity: 0.16 });
     prepareGLBMaterials(scenes.fishCarp, { minRoughness: 0.18, doubleSide: true, emissive: "#4a3e22", emissiveIntensity: 0.18 });
@@ -222,20 +239,6 @@ export function preloadModels({ realm = false } = {}) {
   return loadingPromise;
 }
 
-export function cloneModel(root) {
-  const cloned = root.clone(true);
-  cloned.traverse((obj) => {
-    if (!obj.isMesh) return;
-    if (obj.geometry) obj.geometry = obj.geometry.clone();
-    if (obj.material) {
-      obj.material = Array.isArray(obj.material)
-        ? obj.material.map((m) => m.clone())
-        : obj.material.clone();
-    }
-  });
-  return cloned;
-}
-
 export function onModelsReady(callback) {
   let cancelled = false;
   if (cache) {
@@ -256,9 +259,10 @@ async function loadModelScenes(entries, optional = false) {
   await MeshoptDecoder.ready;
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
+  const isOptional = key => optional || Object.prototype.hasOwnProperty.call(OPTIONAL_ASSET_URLS, key);
   const fetched = await Promise.all(entries.map(async ([key, url]) => {
     try { return [key, await fetchGLBBuffer(url)]; }
-    catch (error) { if (!optional) throw error; return [key, null]; }
+    catch (error) { if (!isOptional(key)) throw error; return [key, null]; }
   }));
   const scenes = {};
   for (let i = 0; i < fetched.length; i += 4) {
@@ -266,10 +270,10 @@ async function loadModelScenes(entries, optional = false) {
       if (!asset) return;
       try {
         const root = await parseGLBBuffer(loader, asset.buffer, asset.baseUrl);
-        if (optional) prepareGLBMaterials(root);
+        if (isOptional(key)) prepareGLBMaterials(root);
         scenes[key] = root;
       } catch (error) {
-        if (!optional) throw error;
+        if (!isOptional(key)) throw error;
       }
     }));
     if (i + 4 < fetched.length) await yieldMainThread();

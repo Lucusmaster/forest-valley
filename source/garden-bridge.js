@@ -1,4 +1,5 @@
 import * as T from "three";
+import { fitModel } from "./scene-model-placement.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { freezeLocalTransform } from "./static-meshes.js";
@@ -136,7 +137,9 @@ export function buildGardenBridge(scene, surfaces, materials, colliders, registe
   const lacquer = new T.MeshStandardMaterial({ ...woodTex, color: "#52322b", roughness: .60, envMapIntensity: .38 });
   const gold = new T.MeshStandardMaterial({ color: "#bb8950", metalness: .54, roughness: .46, envMapIntensity: .65 });
   const tile = new T.MeshStandardMaterial({ ...tileTex, color: "#4a6164", metalness: .02, roughness: .68, side: T.DoubleSide, envMapIntensity: 1.05 });
-  const bridgeParts = new Map();
+  const bridgeParts = new Map(), postParts = new Map();
+  const postFallback = new T.Group(), postPositions = [];
+  let partsByMaterial = bridgeParts;
   const rounded = new RoundedBoxGeometry(1, 1, 1, 2, .065);
   const millwork = new RoundedBoxGeometry(1, 1, 1, 1, .065);
   const group = new T.Group();
@@ -149,8 +152,8 @@ export function buildGardenBridge(scene, surfaces, materials, colliders, registe
       geometry.dispose();
       geometry = unindexed;
     }
-    if (!bridgeParts.has(material)) bridgeParts.set(material, []);
-    bridgeParts.get(material).push(geometry);
+    if (!partsByMaterial.has(material)) partsByMaterial.set(material, []);
+    partsByMaterial.get(material).push(geometry);
   }
 
   function block(material, x, y, z, w, h, d, options = {}) {
@@ -214,8 +217,10 @@ export function buildGardenBridge(scene, surfaces, materials, colliders, registe
     for (let step = 1; step < guardSteps; step++) {
       colliders.push([T.MathUtils.lerp(left, right, step / guardSteps), guardZ, .26]);
     }
+    partsByMaterial = postParts;
     for (const x of posts.slice(1, -1)) {
       const y = deck(x);
+      postPositions.push([x, y - .066, railZ]);
       block(walnut, x, y + .524, railZ, .175, 1.18, .185);
       block(lacquer, x, y + .103, railZ, .205, .145, .217);
       block(walnut, x, y + 1.084, railZ, .263, .074, .267);
@@ -229,6 +234,8 @@ export function buildGardenBridge(scene, surfaces, materials, colliders, registe
         add(walnut, stroke(border.map(([u, v]) => [x + u, y + v, front + face * .008]), .009, 26, 5));
       }
     }
+
+    partsByMaterial = bridgeParts;
 
     // Opposing square spirals repeat in three panels in each baluster bay.
     const fret = [[-.50,.16],[-.50,.832],[.26,.832],[.26,.545],[-.20,.545],[-.20,.70],[.04,.70]];
@@ -355,18 +362,34 @@ export function buildGardenBridge(scene, surfaces, materials, colliders, registe
 
   rounded.dispose();
   millwork.dispose();
-  for (const [material, parts] of bridgeParts) {
-    const geometry = mergeGeometries(parts);
-    for (const part of parts) part.dispose();
-    const mesh = new T.Mesh(geometry, material);
-    mesh.castShadow = material !== amberGlass;
-    mesh.receiveShadow = material !== amberGlass;
-    freezeLocalTransform(mesh);
-    group.add(mesh);
-    tracked.add(geometry);
-    tracked.add(material);
+  group.add(postFallback);
+  for (const [batches, parent] of [[bridgeParts, group], [postParts, postFallback]]) {
+    for (const [material, parts] of batches) {
+      const geometry = mergeGeometries(parts);
+      for (const part of parts) part.dispose();
+      const mesh = new T.Mesh(geometry, material);
+      mesh.castShadow = material !== amberGlass;
+      mesh.receiveShadow = material !== amberGlass;
+      freezeLocalTransform(mesh);
+      parent.add(mesh);
+      tracked.add(geometry);
+      tracked.add(material);
+    }
   }
   freezeLocalTransform(group);
   scene.add(group);
-  return { group };
+  return {
+    group,
+    setPostModel(source) {
+      const postModel = fitModel(source, [.267, 1.319, .267]);
+      if (!postModel) return;
+      for (const position of postPositions) {
+        // All posts in this bridge share geometry and materials.
+        const instance = postModel.clone(true);
+        instance.position.set(...position);
+        group.add(instance);
+      }
+      postFallback.visible = false;
+    },
+  };
 }

@@ -11,6 +11,7 @@
  */
 
 import * as T from "three";
+import { cloneModel } from "./scene-model-placement.js";
 import { SecretRealmStateStore, WATER_LEVEL_Y, SURGE_CONFIG } from "./secret-realm-state.js";
 import { createSecretRealmHud } from "./secret-realm-hud.js";
 import { createTempleStonePbrSet } from "./secret-realm-textures.js";
@@ -516,13 +517,37 @@ export function createSecretRealmSystem({
 
   const mistPlatforms = [-28, -32, -36, -40, -44].map((x, idx) => {
     const mat = applyLanternDissolveShader(wetStoneMat.clone());
-    const mesh = new T.Mesh(new T.BoxGeometry(2.8, 0.45, 2.8), mat);
+    const mesh = new T.Group();
+    // The controller updates the dissolve uniforms on this platform.
+    mesh.material = mat;
+    mesh.add(new T.Mesh(new T.BoxGeometry(2.8, 0.45, 2.8), mat));
     mesh.position.set(x, 1.4 + idx * 0.85, (idx % 2 === 0 ? 1 : -1) * 1.4);
     mesh.userData = { halfWidth: 1.45, halfDepth: 1.45, halfHeight: 0.225 };
     realmGroup.add(mesh);
     return mesh;
   });
   const mistCtrl = new MistBridgeController(mistPlatforms);
+
+  function setModels(scenes) {
+    astrolabe.setModel(scenes?.realm_astrolabe);
+    if (!scenes?.realm_lotus_bridge) return;
+    for (const platform of mistPlatforms) {
+      const lotus = cloneModel(scenes.realm_lotus_bridge);
+      const pad = lotus.getObjectByName("LotusPad");
+      if (!pad) continue;
+      const bounds = new T.Box3().setFromObject(pad, true);
+      const size = bounds.getSize(new T.Vector3());
+      const scale = 2.9 / Math.min(size.x, size.z);
+      lotus.scale.setScalar(scale);
+      lotus.position.y = platform.userData.halfHeight - bounds.max.y * scale;
+      lotus.traverse(mesh => {
+        if (mesh.isMesh) applyLanternDissolveShader(mesh.material, platform.material.userData.dissolveUniforms);
+      });
+      platform.children[0].visible = false;
+      platform.add(lotus);
+    }
+  }
+  if (models) setModels(models);
 
   const windCurve = new T.CatmullRomCurve3([
     new T.Vector3(-36, 3.0, -14), new T.Vector3(-36, 3.5, 0), new T.Vector3(-36, 3.0, 14),
@@ -608,6 +633,7 @@ export function createSecretRealmSystem({
 
   return {
     group: realmGroup,
+    setModels,
     store,
     hud,
     isActive: () => active,

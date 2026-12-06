@@ -66,6 +66,10 @@ const smoothstep = value => {
 
 export class ValleyGame {
   constructor(holder, audio, onPause, onMap, onCatch, fishingAccount, options = {}) {
+    if (fishingAccount && typeof fishingAccount === "object" && !Object.keys(options).length) {
+      options = fishingAccount;
+      fishingAccount = options.fishingAccount ?? options.save?.data?.accountId;
+    }
     this.holder = holder;
     this.jamSync = new JamClockSync();
     this.realmPosition = new Vector3();
