@@ -57,12 +57,16 @@ export function createTravelerAvatarV2({
     uLowerOnly: { value: 0 },
     uBlink01: { value: 0 },
     uUnlitMix: { value: initialLit ? 0 : 1 },
+    uPrimaryColor: { value: new T.Color(pal.cloak) },
+    uAccentColor: { value: new T.Color(pal.accent) },
+    uGoldColor: { value: new T.Color(pal.gold) },
+    uJadeColor: { value: new T.Color(pal.jade) },
     uRimTint: { value: new T.Color(pal.rim) },
   };
 
   const travelerMat = applyTravelerV2Shader(
     new T.MeshStandardMaterial({
-      color: pal.cloak,
+      color: 0xffffff,
       roughness: 0.84,
       metalness: 0.04,
       normalMap: getLinenNormal(),
@@ -97,10 +101,17 @@ export function createTravelerAvatarV2({
   bodyGroup.add(cloakObj);
 
   // 2. Sculpted Hood Pivot & Eyes
+  // Both traveler_v2_hood.glb and the procedural cowl are authored facing +Z,
+  // while the body/lantern/boots face -Z; rotate inner visual 180 deg to align.
   const hoodPivot = new T.Group();
   hoodPivot.name = "traveler-hood-pivot";
   hoodPivot.position.set(0, 1.44, 0);
   bodyGroup.add(hoodPivot);
+
+  const hoodVisual = new T.Group();
+  hoodVisual.name = "traveler-hood-visual";
+  hoodVisual.rotation.y = Math.PI;
+  hoodPivot.add(hoodVisual);
 
   if (models?.traveler_v2_hood) {
     const hoodObj = models.traveler_v2_hood.clone(true);
@@ -110,7 +121,7 @@ export function createTravelerAvatarV2({
         o.castShadow = false;
       }
     });
-    hoodPivot.add(hoodObj);
+    hoodVisual.add(hoodObj);
   } else {
     // Watertight front-facing cowl hood matching the approved 3D preview (zero top gap)
     const hoodRadius = 0.25;
@@ -133,22 +144,22 @@ export function createTravelerAvatarV2({
     hoodGeo.rotateX(Math.PI / 2);
     const hoodMesh = new T.Mesh(hoodGeo, travelerMat);
     hoodMesh.position.set(0, 0.145, 0);
-    hoodPivot.add(hoodMesh);
+    hoodVisual.add(hoodMesh);
 
     const rimMesh = new T.Mesh(assignZone(new T.TorusGeometry(rimR, 0.014, 10, 32), 0.78), travelerMat);
     rimMesh.position.set(0, 0.145, rimZ);
-    hoodPivot.add(rimMesh);
+    hoodVisual.add(rimMesh);
 
     const faceGeo = assignZone(new T.SphereGeometry(0.222, 22, 16), 0.95);
     const faceMesh = new T.Mesh(faceGeo, new T.MeshBasicMaterial({ color: 0x0b0e12 }));
     faceMesh.position.set(0, 0.145, -0.015);
-    hoodPivot.add(faceMesh);
+    hoodVisual.add(faceMesh);
 
     const eyeMat = new T.MeshBasicMaterial({ color: 0xffc864 });
     for (const ex of [-0.058, 0.058]) {
       const eyeMesh = new T.Mesh(assignZone(new T.TorusGeometry(0.025, 0.0085, 8, 14, Math.PI), 0.99), eyeMat);
       eyeMesh.position.set(ex, 0.155, 0.208);
-      hoodPivot.add(eyeMesh);
+      hoodVisual.add(eyeMesh);
     }
   }
 
@@ -211,7 +222,10 @@ export function createTravelerAvatarV2({
     root,
     setAppearance(next = {}) {
       const nextPal = TRAVELER_V2_PALETTES[next.paletteId] ?? TRAVELER_V2_PALETTES.pine;
-      travelerMat.color.setHex(nextPal.cloak);
+      sharedUniforms.uPrimaryColor.value.setHex(nextPal.cloak);
+      sharedUniforms.uAccentColor.value.setHex(nextPal.accent);
+      sharedUniforms.uGoldColor.value.setHex(nextPal.gold);
+      sharedUniforms.uJadeColor.value.setHex(nextPal.jade);
       sharedUniforms.uRimTint.value.setHex(nextPal.rim);
     },
     setVisibilityMode(mode = "world") {

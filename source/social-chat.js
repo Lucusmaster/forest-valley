@@ -302,7 +302,7 @@ export function mountValleySocial(game, world) {
   });
   const chat = new ValleySocialChat({ room, state, send: (type, data) => room.event(type, data), filters: () => prefs,
     onRelation(id, kind) {
-      if (kind === "light") remote.setLit(id, true);
+      if (kind === "light" || kind === "companion") remote.setLit(id, true);
       game.showDiscovery(kind === "light" ? "两盏灯相照" : "心火已相递", kind === "light" ? "旅人的斗篷与雅号已点亮。" : "已解锁漫游轻语。" );
     },
     onMessage(id, text, now, chatScope, bench) {

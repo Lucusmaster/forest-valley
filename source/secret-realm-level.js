@@ -12,6 +12,7 @@
 
 import * as T from "three";
 import { InstancedFrustumCompactor } from "./perf-level3-instancing.js";
+import { SpiritRaftController } from "./spirit-raft-controller.js";
 import { cloneModel } from "./scene-model-placement.js";
 import { SecretRealmStateStore, WATER_LEVEL_Y, SURGE_CONFIG } from "./secret-realm-state.js";
 import { createSecretRealmHud } from "./secret-realm-hud.js";
@@ -236,12 +237,16 @@ export function createSecretRealmSystem({
   const astrolabeSteps = [1, 2, 3];
   let astrolabeSolved = false;
 
-  // V6+: 4 Spiraling Updraft Wind Vortex Pillars (East vortices reach all the way down to y=-4.0 lakebed!)
+  // V6+: 4 Spiraling Updraft Wind Vortex Pillars + 4 Always-On Lakebed Hydro-Lift Geysers
   const updrafts = [
     createUpdraftVortex(new T.Vector3(-23, 0.8, 3.5), 11.5, 2.3),
     createUpdraftVortex(new T.Vector3(24, -4.0, -4.5), 14.5, 3.0),
     createUpdraftVortex(new T.Vector3(34, -4.0, 2.0), 13.5, 2.8),
     createUpdraftVortex(new T.Vector3(0, 1.0, 9.5), 16.5, 2.5),
+    createUpdraftVortex(new T.Vector3(12, -4.0, 12), 10.5, 2.9),
+    createUpdraftVortex(new T.Vector3(-12, -4.0, 12), 10.5, 2.9),
+    createUpdraftVortex(new T.Vector3(12, -4.0, -12), 10.5, 2.9),
+    createUpdraftVortex(new T.Vector3(-12, -4.0, -12), 10.5, 2.9),
   ];
   updrafts.forEach((u) => realmGroup.add(u.group));
   const floatingMarkers = [];
@@ -409,7 +414,8 @@ export function createSecretRealmSystem({
     realmGroup.add(raft);
     return raft;
   });
-  const waterCtrl = new WaterLevelController(lakeMesh, rafts, store.state.waterLevel);
+  const raftCtrl = new SpiritRaftController(rafts);
+  const waterCtrl = new WaterLevelController(lakeMesh, [], store.state.waterLevel);
 
   const sluiceSteles = [
     { id: "stele_low", pos: new T.Vector3(24, -3.5, -2) },
@@ -636,11 +642,17 @@ export function createSecretRealmSystem({
   refreshLightBeams();
 
   function getContextualPrompt(playerPos) {
+    if (raftCtrl.isPiloting()) {
+      return "[WASD] 划船 · [Q] 遥控切换水位 · [E] 下船";
+    }
     if (carryingEastCore && playerPos.distanceTo(eastAltarPos) <= 3.6) {
       return "[E] 放入光核，连通东侧潮汐水脉";
     }
     for (const s of sluiceSteles) {
       if (playerPos.distanceTo(s.pos) <= 3.2) return "[E] 切换全局水位（低 / 中 / 高）";
+    }
+    if (raftCtrl.findBoardableRaft(playerPos.x, playerPos.y, playerPos.z)) {
+      return "[E] 登上浮舟掌舵（船上按 [Q] 可遥控水位）";
     }
     for (const m of mirrors) {
       if (playerPos.distanceTo(m.pivot.position) <= 3.2) return "[E] 旋转古石镜（+15°）调整光束";
@@ -672,6 +684,10 @@ export function createSecretRealmSystem({
 
     findInteraction(playerPos) {
       if (!active) return null;
+      if (raftCtrl.isPiloting()) {
+        const r = raftCtrl.getActiveRaft();
+        return { label: "离开浮舟（[Q] 遥控水位）", anchor: [r.x, r.mesh.position.y + 1.1, r.z] };
+      }
       if (carryingEastCore && playerPos.distanceTo(eastAltarPos) <= 3.6) {
         return { label: "放入光核连通水脉", anchor: [eastAltarPos.x, eastAltarPos.y + 1.0, eastAltarPos.z] };
       }
@@ -679,6 +695,10 @@ export function createSecretRealmSystem({
         if (playerPos.distanceTo(s.pos) <= 3.2) {
           return { label: "切换全局水位", anchor: [s.pos.x, s.pos.y + 1.4, s.pos.z] };
         }
+      }
+      const nearRaft = raftCtrl.findBoardableRaft(playerPos.x, playerPos.y, playerPos.z);
+      if (nearRaft) {
+        return { label: "登上浮舟掌舵", anchor: [nearRaft.x, nearRaft.mesh.position.y + 1.1, nearRaft.z] };
       }
       for (const m of mirrors) {
         if (playerPos.distanceTo(m.pivot.position) <= 3.2) {
@@ -732,8 +752,31 @@ export function createSecretRealmSystem({
       onRealmToggle?.(false, { returnToWaterfallTop, state: store.state });
     },
 
+    cycleWaterLevelRemote(playerPos) {
+      if (!active) return null;
+      const nearStele = sluiceSteles.some((s) => playerPos.distanceTo(s.pos) <= 12.0);
+      if (!raftCtrl.isPiloting() && !nearStele) return null;
+      const next = (store.state.waterLevel + 1) % 3;
+      store.setWaterLevel(next);
+      notify(`水位切换至：${["低水位（露出湖底）", "中水位（对齐光镜）", "高水位（浮舟登顶）"][next]}`);
+      return { type: "sluice", level: next };
+    },
+
+    rescueToMidBridge(onTeleport) {
+      if (!active) return false;
+      raftCtrl.activeRaftId = null;
+      onTeleport?.(REALM_ANCHORS.entry_ledge);
+      notify("已乘水脉返回中层石桥");
+      return true;
+    },
+
     interact(playerPos) {
       if (!active) return null;
+      if (raftCtrl.isPiloting()) {
+        const res = raftCtrl.toggleBoard(playerPos.x, playerPos.y, playerPos.z);
+        notify("已离开浮舟");
+        return { type: "raft-disembark", ...res };
+      }
       if (carryingEastCore && playerPos.distanceTo(eastAltarPos) <= 3.6) {
         carryingEastCore = false;
         store.unlockSeal("eastTide");
@@ -747,6 +790,11 @@ export function createSecretRealmSystem({
           notify(`水位切换至：${["低水位（露出湖底）", "中水位（对齐光镜）", "高水位（浮舟登顶）"][next]}`);
           return { type: "sluice", level: next };
         }
+      }
+      const boardRes = raftCtrl.toggleBoard(playerPos.x, playerPos.y, playerPos.z);
+      if (boardRes) {
+        notify("已登上浮舟：WASD 自由划船，按 [Q] 可遥控水位升降，按 [E] 下船");
+        return { type: "raft-board", ...boardRes };
       }
       for (const m of mirrors) {
         if (playerPos.distanceTo(m.pivot.position) <= 3.2) {
@@ -875,7 +923,7 @@ export function createSecretRealmSystem({
       return res;
     },
 
-    update(dt, clock, { playerPos, lanternOn, onTeleport, camera }) {
+    update(dt, clock, { playerPos, lanternOn, onTeleport, camera, raftInput }) {
       if (!active) return { fade01: 0, surgeWarning01: 0, oil01: 1, windPushZ: 0 };
       if (camera) {
         camera.updateMatrixWorld();
@@ -896,6 +944,7 @@ export function createSecretRealmSystem({
 
       const prevY = waterCtrl.currentY;
       waterCtrl.update(dt, clock);
+      const riderPos = raftCtrl.update(dt, clock, waterCtrl.currentY, raftInput || {});
       if (Math.abs(waterCtrl.currentY - prevY) > 0.02) refreshLightBeams();
 
       sealRings.forEach((ring, i) => {
@@ -972,6 +1021,7 @@ export function createSecretRealmSystem({
         surgeCountdownSec: countdown,
         carryingCore: carryingEastCore,
         inSafeAlcove,
+        inLakebed: playerPos.y < -1.5,
       });
 
       if (climaxTime >= 0 && climaxTime < 8.0) {
@@ -1017,7 +1067,7 @@ export function createSecretRealmSystem({
       });
       let updraftLiftY = 0;
       updrafts.forEach((u, idx) => {
-        const activeVortex = idx < 3 || store.areAllSealsUnlocked();
+        const activeVortex = idx !== 3 || store.areAllSealsUnlocked();
         u.setActive(activeVortex);
         if (activeVortex) {
           u.update(clock);
@@ -1037,6 +1087,8 @@ export function createSecretRealmSystem({
         windPushZ: mist.windPushZ,
         cameraShake,
         updraftLiftY,
+        waterSurfaceY: waterCtrl.currentY,
+        riderPos,
         waterVeil01: waterVeilTimer / 1.4,
       };
     },

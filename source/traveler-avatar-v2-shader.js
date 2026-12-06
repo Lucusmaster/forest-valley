@@ -134,7 +134,37 @@ export function applyTravelerV2Shader(material, uniforms) {
         uniform float uLowerOnly;
         uniform float uBlink01;
         uniform float uUnlitMix;
+        uniform vec3 uPrimaryColor;
+        uniform vec3 uAccentColor;
+        uniform vec3 uGoldColor;
+        uniform vec3 uJadeColor;
         uniform vec3 uRimTint;`,
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+        float skinZone = vAvatarUv.x;
+        vec3 zoneCol = uPrimaryColor;
+        if (skinZone >= 0.42 && skinZone <= 0.72) {
+          zoneCol = uAccentColor;
+        } else if (skinZone > 0.72 && skinZone < 0.84) {
+          zoneCol = uGoldColor;
+        } else if (skinZone >= 0.84 && skinZone < 0.92) {
+          zoneCol = uJadeColor;
+        } else if (skinZone >= 0.92 && skinZone < 0.97) {
+          zoneCol = vec3(0.05, 0.06, 0.08);
+        } else if (skinZone >= 0.97) {
+          zoneCol = vec3(1.0, 0.80, 0.42);
+        }
+        vec3 silhouette = vec3(0.23, 0.29, 0.36);
+        diffuseColor.rgb *= mix(zoneCol, silhouette, uUnlitMix * (1.0 - step(0.97, skinZone)));`,
+      )
+      .replace(
+        "#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
+        if (vAvatarUv.x >= 0.97) {
+          totalEmissiveRadiance += vec3(1.15, 0.68, 0.18) * (1.0 - uBlink01 * 0.92);
+        }`,
       )
       .replace(
         "#include <clipping_planes_fragment>",

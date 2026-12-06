@@ -128,12 +128,15 @@ export function createSecretRealmHud(mountParent = null) {
         toastBox.style.opacity = "0";
       }, durationMs);
     },
-    update({ state, promptText = "", surgePhase = "idle", surgeCountdownSec = 0, carryingCore = false, inSafeAlcove = false }) {
+    update({ state, promptText = "", surgePhase = "idle", surgeCountdownSec = 0, carryingCore = false, inSafeAlcove = false, inLakebed = false }) {
       const s = state.sealsUnlocked;
       const done = Number(s.eastTide) + Number(s.westMist) + Number(s.northEcho);
       const badge = (ok, label) => `<span style="color:${ok ? "#6ee7b7" : "#94a3b8"}">${ok ? "●" : "○"} ${label}</span>`;
       const coreTag = carryingCore ? `<span style="color:#fcd34d">· 手持湖底光核</span>` : "";
-      const nextObjective = !s.eastTide
+      const targetAbove = carryingCore || s.eastTide;
+      const nextObjective = (inLakebed && targetAbove)
+        ? "你在湖底：走进周围任意发光青色上升水柱即可回到中层，或按 [R] 直接回中层石桥"
+        : !s.eastTide
         ? (carryingCore
           ? "当前目标：将湖底光核送至东侧高台祭坛（可切高水位或乘东区气旋）"
           : state.waterLevel !== 0

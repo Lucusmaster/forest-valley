@@ -263,6 +263,9 @@ export function canWalk(x, z) {
       realmDeck(x, z) !== null || boardwalkDeck(x, z) !== null)
   );
 }
+export function canTraverse(x, z) {
+  return insideWorld(x, z);
+}
 const bayZ = 18.7;
 const bayBank = riverX(bayZ) - riverHalfWidth(bayZ);
 export const creekStones = Array.from({ length: 6 }, (_, i) => ({

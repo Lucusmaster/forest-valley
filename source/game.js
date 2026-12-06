@@ -25,6 +25,8 @@ import {
   clamp,
   walkHeight,
   canWalk,
+  canTraverse,
+  waterLevel,
   bridgeDeck,
   onFishingDeck,
   riverX,
@@ -39,6 +41,7 @@ import {
 import { JamClockSync } from "./jam-sync.js";
 import { waterfallVeil } from "./secret-realms.js";
 import { SmartIdleFramePacer } from "./perf-level3-instancing.js";
+import { WaterSwimController } from "./water-swim-controller.js";
 
 const waterfallRealm = {
   id: "waterfall_secret", name: "沉星镜渊",
@@ -74,6 +77,7 @@ export class ValleyGame {
     this.holder = holder;
     this.framePacer = new SmartIdleFramePacer({ idleAfterSec: 4.0, idleIntervalMs: 33.3 });
     this.framePacer.markActivity(performance.now());
+    this.swimCtrl = new WaterSwimController();
     this.jamSync = new JamClockSync();
     this.realmPosition = new Vector3();
     this.realmEvents = new Map();
@@ -684,6 +688,12 @@ export class ValleyGame {
       }
       if (moves.has(e.code)) this.endGesture();
       if (e.code === "KeyE" && !e.repeat) this.interact();
+      if (e.code === "KeyQ" && !e.repeat && this.inWaterfallRealm()) {
+        this.scene.secretRealm?.cycleWaterLevelRemote?.(this.playerRealmPosition());
+      }
+      if (e.code === "KeyR" && !e.repeat && this.inWaterfallRealm()) {
+        this.scene.secretRealm?.rescueToMidBridge?.(target => this.placeRealmPlayer(target));
+      }
       if (e.code === "Space" && !e.repeat) this.jump();
       this.keys.add(e.code);
     });
@@ -926,6 +936,11 @@ export class ValleyGame {
     if (this.companionFocus.session) return;
     if (!this.running || this.fishing.phase === "caught") return;
     this.endGesture();
+    if (this.swimCtrl?.swimming) {
+      this.verticalSpeed = Math.max(this.verticalSpeed, this.swimCtrl.cfg.vaultImpulse);
+      this.grounded = false;
+      return;
+    }
     if (!this.grounded) return;
     this.social?.stand();
     this.sitting = false;
@@ -937,7 +952,7 @@ export class ValleyGame {
     this.stepDist = 0;
   }
   fits(x, z) {
-    if (!canWalk(x, z)) return false;
+    if (!canTraverse(x, z)) return false;
     return !this.collidersAt(x, z).some(([cx, cz, r]) => (cx - x) ** 2 + (cz - z) ** 2 < r * r);
   }
   collidersAt = (x, z) => {
@@ -946,7 +961,7 @@ export class ValleyGame {
   };
   fitsPosition = (x, z) => this.fits(x, z);
   canStep = (x, z) => {
-    if (!canWalk(x,z)) return false;
+    if (!canTraverse(x,z)) return false;
     const lakeDeck = boardwalkDeck(this.x, this.z);
     if (lakeDeck !== null && boardwalkDeck(x,z) === null && this.feetY >= lakeDeck - .16 &&
       ![lakeBoardwalk.points[0], lakeBoardwalk.points.at(-1)].some(([ax, az]) => Math.hypot(x-ax,z-az) < 1.3)) return false;
@@ -1864,15 +1879,6 @@ export class ValleyGame {
       this.stickSprint = true;
       this.syncSprintButton();
     }
-    const inRealm = this.inWaterfallRealm();
-    const realmFx = this.scene.secretRealm?.update(dt, this.time, {
-      playerPos: this.playerRealmPosition(),
-      lanternOn: this.social?.lanternOn() ?? true,
-      onTeleport: target => this.placeRealmPlayer(target),
-      camera: this.scene.camera,
-    });
-    this.veilTransition = Math.max(0, (this.veilTransition ?? 0) - dt * 1.5);
-    this.audio.setWaterVeil(Math.max(this.veilTransition, realmFx?.wet01 ?? realmFx?.waterVeil01 ?? 0));
     const k = this.keys;
     let strafe =
         Number(k.has("KeyD") || k.has("ArrowRight")) -
@@ -1882,18 +1888,40 @@ export class ValleyGame {
         Number(k.has("KeyW") || k.has("ArrowUp")) -
         Number(k.has("KeyS") || k.has("ArrowDown")) -
         this.joy.y;
+    const inRealm = this.inWaterfallRealm();
+    const realmFx = this.scene.secretRealm?.update(dt, this.time, {
+      playerPos: this.playerRealmPosition(),
+      lanternOn: this.social?.lanternOn() ?? true,
+      onTeleport: target => this.placeRealmPlayer(target),
+      camera: this.scene.camera,
+      raftInput: { forward, turn: strafe },
+    });
+    this.veilTransition = Math.max(0, (this.veilTransition ?? 0) - dt * 1.5);
+    this.audio.setWaterVeil(Math.max(this.veilTransition, realmFx?.wet01 ?? realmFx?.waterVeil01 ?? 0));
+    const pilotingRaft = Boolean(inRealm && realmFx?.riderPos);
     const length = Math.hypot(strafe, forward),
       fast = this.sprinting || this.stickSprint || k.has("ShiftLeft") || k.has("ShiftRight"),
-      target = (fast ? 5.4 : 3.9) * Math.min(1, length),
+      baseMaxSpeed = this.swimCtrl.swimming
+        ? (fast ? this.swimCtrl.cfg.swimSpeedFast : this.swimCtrl.cfg.swimSpeedSlow)
+        : this.swimCtrl.wading ? (fast ? 4.3 : 3.1) : (fast ? 5.4 : 3.9),
+      accelRate = this.swimCtrl.swimming ? this.swimCtrl.cfg.swimAccelRate : 22,
+      target = pilotingRaft ? 0 : baseMaxSpeed * Math.min(1, length),
       before = this.speed;
     // Ease into movement and sprint, but stop as soon as the controls are released.
-    this.speed = target ? target + (before - target) * Math.exp(-22 * dt) : 0;
-    const distance = target ? target * dt + (before - this.speed) / 22 : 0;
+    this.speed = target ? target + (before - target) * Math.exp(-accelRate * dt) : 0;
+    const distance = target ? target * dt + (before - this.speed) / accelRate : 0;
     const spd = length ? distance / length : 0,
       dx = (Math.cos(this.yaw) * strafe - Math.sin(this.yaw) * forward) * spd,
       dz = (-Math.sin(this.yaw) * strafe - Math.cos(this.yaw) * forward) * spd + (realmFx?.windPushZ ?? 0) * dt;
     let groundSpeed = 0;
-    if (dx || dz) {
+    if (pilotingRaft) {
+      this.x = realmFx.riderPos.x;
+      this.feetY = realmFx.riderPos.y;
+      this.z = realmFx.riderPos.z;
+      this.grounded = true;
+      this.verticalSpeed = 0;
+      this.swimCtrl.swimming = false;
+    } else if (dx || dz) {
       this.social?.stand();
       this.sitting = false;
       this.setListening(false);
@@ -1904,7 +1932,10 @@ export class ValleyGame {
         if (inRealm) this.moveRealmStep(dx / steps, dz / steps);
         else this.moveStep(dx / steps, dz / steps);
       }
-      if (this.grounded) {
+      if (!inRealm && this.grounded && !this.swimCtrl.swimming) {
+        this.feetY = this.walkHeight(this.x, this.z);
+      }
+      if (this.grounded && !this.swimCtrl.swimming) {
         const moved = Math.hypot(this.x - x, this.z - z);
         const stepLength = fast ? 2.1 : 2.24;
         this.stepDist += moved;
@@ -1916,28 +1947,48 @@ export class ValleyGame {
         }
       }
     }
-    const updraftLiftY = inRealm ? (realmFx?.updraftLiftY ?? 0) : 0;
+    const updraftLiftY = inRealm && !pilotingRaft ? (realmFx?.updraftLiftY ?? 0) : 0;
     if (updraftLiftY > 0) {
       this.grounded = false;
+      this.swimCtrl.swimming = false;
       this.verticalSpeed = Math.max(this.verticalSpeed, updraftLiftY * 0.55);
     }
-    if (!this.grounded) {
-      if (updraftLiftY > 0) {
-        this.verticalSpeed += (updraftLiftY - this.verticalSpeed) * Math.min(1, dt * 6);
-      } else {
-        this.verticalSpeed -= 14 * dt;
-      }
-      this.feetY += this.verticalSpeed * dt;
+    if (!pilotingRaft) {
       const floor = this.walkHeight(this.x, this.z);
-      if (this.feetY <= floor) {
-        const impact = Math.min(1, Math.abs(this.verticalSpeed) / 7.5);
-        this.feetY = floor;
-        this.verticalSpeed = 0;
-        this.grounded = true;
-        if (!this.reduceMotion.matches) this.landingDip = Math.max(this.landingDip, 0.065 * impact);
-        this.jumpButton.setAttribute("aria-pressed", "false");
-        this.stepDist = 0;
-        this.footstep();
+      const waterSurfaceY = inRealm ? (realmFx?.waterSurfaceY ?? -Infinity) : waterLevel;
+      const swimRes = updraftLiftY > 0 ? null : this.swimCtrl.step({
+        dt,
+        feetY: this.feetY,
+        verticalSpeed: this.verticalSpeed,
+        grounded: this.grounded,
+        floorY: floor,
+        waterSurfaceY,
+        jumpPressed: k.has("Space"),
+        divePressed: k.has("ControlLeft") || k.has("ControlRight"),
+        fast,
+        timeSec: this.time,
+      });
+      if (swimRes?.swimming) {
+        this.feetY = swimRes.feetY;
+        this.verticalSpeed = swimRes.verticalSpeed;
+        this.grounded = swimRes.grounded;
+      } else if (!this.grounded) {
+        if (updraftLiftY > 0) {
+          this.verticalSpeed += (updraftLiftY - this.verticalSpeed) * Math.min(1, dt * 6);
+        } else {
+          this.verticalSpeed -= 14 * dt;
+        }
+        this.feetY += this.verticalSpeed * dt;
+        if (this.feetY <= floor) {
+          const impact = Math.min(1, Math.abs(this.verticalSpeed) / 7.5);
+          this.feetY = floor;
+          this.verticalSpeed = 0;
+          this.grounded = true;
+          if (!this.reduceMotion.matches) this.landingDip = Math.max(this.landingDip, 0.065 * impact);
+          this.jumpButton.setAttribute("aria-pressed", "false");
+          this.stepDist = 0;
+          this.footstep();
+        }
       }
     }
     const comfort = this.reduceMotion.matches;
