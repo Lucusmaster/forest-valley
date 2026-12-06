@@ -950,7 +950,7 @@ dialog.wide #dialog-body { display: flex; flex-direction: column; min-height: 0;
   translate: -50% -50%;
   border-radius: 50%;
   background: radial-gradient(circle, #20342ce0 0%, #28423678 60%, transparent 71%);
-  opacity: .24;
+  opacity: .42;
   pointer-events: none;
   transition: opacity .16s ease;
 }

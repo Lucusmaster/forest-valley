@@ -102,6 +102,11 @@ def polish_mesh_object(obj, profile="architecture"):
     for poly in obj.data.polygons:
         poly.use_smooth = True
 
+    lower_name = obj.name.lower()
+    if any(tok in lower_name for tok in ("eye", "catchlight", "nose")):
+        ensure_uv_map(obj)
+        return
+
     tri_count = sum(len(p.vertices) - 2 for p in obj.data.polygons)
     if profile == "organic" and tri_count < 4500:
         apply_subsurf_organic(obj, levels=1)

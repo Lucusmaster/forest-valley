@@ -235,14 +235,42 @@ export function createSecretRealmSystem({
   const astrolabeSteps = [1, 2, 3];
   let astrolabeSolved = false;
 
-  // V6: 3 Spiraling Updraft Wind Vortex Pillars
+  // V6+: 4 Spiraling Updraft Wind Vortex Pillars (East vortices reach all the way down to y=-4.0 lakebed!)
   const updrafts = [
     createUpdraftVortex(new T.Vector3(-23, 0.8, 3.5), 11.5, 2.3),
-    createUpdraftVortex(new T.Vector3(24, 0.6, -5.0), 11.5, 2.3),
+    createUpdraftVortex(new T.Vector3(24, -4.0, -4.5), 14.5, 3.0),
+    createUpdraftVortex(new T.Vector3(34, -4.0, 2.0), 13.5, 2.8),
     createUpdraftVortex(new T.Vector3(0, 1.0, 9.5), 16.5, 2.5),
   ];
   updrafts.forEach((u) => realmGroup.add(u.group));
   const floatingMarkers = [];
+
+  // Solo-friendly East Lakebed Return Staircase (y=-4.0 -> y=1.0) + High East Altar Terrace (y=7.4)
+  for (let i = 0; i < 10; i++) {
+    const t = i / 9;
+    const step = new T.Mesh(new T.BoxGeometry(1.1, 0.45, 3.4), wetStoneMat);
+    step.position.set(32.0 - t * 8.0, -3.95 + t * 4.85, 2.0);
+    realmGroup.add(step);
+  }
+  const eastHighTerrace = new T.Mesh(new T.CylinderGeometry(4.2, 4.6, 0.7, 10), wetStoneMat);
+  eastHighTerrace.position.set(24, 7.05, 2);
+  realmGroup.add(eastHighTerrace);
+  const eastAltarPedestal = new T.Mesh(new T.CylinderGeometry(0.85, 1.15, 1.1, 8), wetStoneMat);
+  eastAltarPedestal.position.set(24, 7.95, 2);
+  realmGroup.add(eastAltarPedestal);
+  const eastAltarMarker = createInteractionMarker(0xffd573);
+  eastAltarMarker.position.set(24, 9.5, 2);
+  realmGroup.add(eastAltarMarker);
+  floatingMarkers.push(eastAltarMarker);
+  for (let i = 0; i < 12; i++) {
+    const t = i / 11;
+    const step = new T.Mesh(new T.BoxGeometry(1.0, 0.4, 2.8), wetStoneMat);
+    step.position.set(16.0 + t * 8.0, 1.0 + t * 6.3, -3.2);
+    realmGroup.add(step);
+  }
+  const eastHighBridge = new T.Mesh(new T.BoxGeometry(3.2, 0.4, 5.6), wetStoneMat);
+  eastHighBridge.position.set(24, 7.2, -0.6);
+  realmGroup.add(eastHighBridge);
 
   // 24 Perimeter Rock Pillars + 36 Grounded 5-Spire Crystal Clusters (1 Draw Call each!)
   const pillarGeo = new T.CylinderGeometry(1.8, 3.6, 30, 7);
@@ -605,6 +633,9 @@ export function createSecretRealmSystem({
   refreshLightBeams();
 
   function getContextualPrompt(playerPos) {
+    if (carryingEastCore && playerPos.distanceTo(eastAltarPos) <= 3.6) {
+      return "[E] 放入光核，连通东侧潮汐水脉";
+    }
     for (const s of sluiceSteles) {
       if (playerPos.distanceTo(s.pos) <= 3.2) return "[E] 切换全局水位（低 / 中 / 高）";
     }
@@ -613,9 +644,6 @@ export function createSecretRealmSystem({
     }
     if (!store.state.sealsUnlocked.eastTide && !carryingEastCore && playerPos.distanceTo(eastCoreMesh.position) <= 2.8) {
       return "[E] 拾取湖底光核";
-    }
-    if (carryingEastCore && playerPos.distanceTo(eastAltarPos) <= 3.4) {
-      return "[E] 放入光核，连通东侧潮汐水脉";
     }
     if (!store.state.sealsUnlocked.northEcho && playerPos.distanceTo(focalRingPos) <= 3.6) {
       return Date.now() < echoPrimedUntil
@@ -641,6 +669,9 @@ export function createSecretRealmSystem({
 
     findInteraction(playerPos) {
       if (!active) return null;
+      if (carryingEastCore && playerPos.distanceTo(eastAltarPos) <= 3.6) {
+        return { label: "放入光核连通水脉", anchor: [eastAltarPos.x, eastAltarPos.y + 1.0, eastAltarPos.z] };
+      }
       for (const s of sluiceSteles) {
         if (playerPos.distanceTo(s.pos) <= 3.2) {
           return { label: "切换全局水位", anchor: [s.pos.x, s.pos.y + 1.4, s.pos.z] };
@@ -653,9 +684,6 @@ export function createSecretRealmSystem({
       }
       if (!store.state.sealsUnlocked.eastTide && !carryingEastCore && playerPos.distanceTo(eastCoreMesh.position) <= 2.8) {
         return { label: "拾取湖底光核", anchor: [eastCoreMesh.position.x, eastCoreMesh.position.y + 0.8, eastCoreMesh.position.z] };
-      }
-      if (carryingEastCore && playerPos.distanceTo(eastAltarPos) <= 3.4) {
-        return { label: "放入光核连通水脉", anchor: [eastAltarPos.x, eastAltarPos.y + 1.0, eastAltarPos.z] };
       }
       if (!store.state.sealsUnlocked.northEcho && playerPos.distanceTo(focalRingPos) <= 3.6) {
         const primed = Date.now() < echoPrimedUntil;
@@ -703,6 +731,12 @@ export function createSecretRealmSystem({
 
     interact(playerPos) {
       if (!active) return null;
+      if (carryingEastCore && playerPos.distanceTo(eastAltarPos) <= 3.6) {
+        carryingEastCore = false;
+        store.unlockSeal("eastTide");
+        notify("东侧潮汐水脉已连通！");
+        return { type: "east-seal-unlock" };
+      }
       for (const s of sluiceSteles) {
         if (playerPos.distanceTo(s.pos) <= 3.2) {
           const next = (store.state.waterLevel + 1) % 3;
@@ -720,14 +754,8 @@ export function createSecretRealmSystem({
       if (!store.state.sealsUnlocked.eastTide && !carryingEastCore && playerPos.distanceTo(eastCoreMesh.position) <= 2.8) {
         carryingEastCore = true;
         eastCoreMesh.visible = false;
-        notify("已拾取湖底光核：躲开暗涌并切高水位送至东侧高台祭坛");
+        notify("已拾取湖底光核：沿湖底石阶或乘东区气旋送至东侧高台祭坛");
         return { type: "east-core-pickup" };
-      }
-      if (carryingEastCore && playerPos.distanceTo(eastAltarPos) <= 3.4) {
-        carryingEastCore = false;
-        store.unlockSeal("eastTide");
-        notify("东侧潮汐水脉已连通！");
-        return { type: "east-seal-unlock" };
       }
       if (!store.state.sealsUnlocked.northEcho && playerPos.distanceTo(focalRingPos) <= 3.6) {
         const primed = Date.now() < echoPrimedUntil;
@@ -798,6 +826,20 @@ export function createSecretRealmSystem({
       }
       if (Math.hypot(x, z - 39) <= 6.2) {
         consider(9.0);
+      }
+      // East Lakebed Return Ramp (x: 32 -> 24, z: 0.2..3.8, y: -4.0 -> 1.0)
+      if (x >= 23.5 && x <= 32.6 && z >= 0.2 && z <= 3.8) {
+        const rampT = Math.max(0, Math.min(1, (32.2 - x) / 8.2));
+        consider(-4.0 + rampT * 5.0);
+      }
+      // East Dock to High Altar Switchback Stairs (x: 15.5 -> 24.5, z: -4.8..-1.6, y: 1.0 -> 7.4)
+      if (x >= 15.5 && x <= 24.5 && z >= -4.8 && z <= -1.6) {
+        const stairT = Math.max(0, Math.min(1, (x - 15.8) / 8.2));
+        consider(1.0 + stairT * 6.4);
+      }
+      // High East Altar Terrace (24, 7.4, 2) & connecting walkway
+      if (Math.hypot(x - 24, z - 2) <= 4.4 || (x >= 22.2 && x <= 25.8 && z >= -3.6 && z <= 2.4)) {
+        consider(7.4);
       }
       for (const anchor of Object.values(REALM_ANCHORS)) {
         if (Math.hypot(x - anchor.x, z - anchor.z) <= 3.8) consider(anchor.y);
@@ -967,7 +1009,7 @@ export function createSecretRealmSystem({
       });
       let updraftLiftY = 0;
       updrafts.forEach((u, idx) => {
-        const activeVortex = idx < 2 || store.areAllSealsUnlocked();
+        const activeVortex = idx < 3 || store.areAllSealsUnlocked();
         u.setActive(activeVortex);
         if (activeVortex) {
           u.update(clock);

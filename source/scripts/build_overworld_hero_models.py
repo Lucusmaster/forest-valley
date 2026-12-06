@@ -133,7 +133,15 @@ def build_resident_turtle():
     shell_mat = make_mat("TurtleShell", roughness=0.72, use_vcol=True)
     skin_mat = make_mat("TurtleSkin", roughness=0.78, use_vcol=True)
     scarf_mat = make_mat("TurtleScarf", base_color=(0.78, 0.34, 0.24, 1.0), roughness=0.86, use_vcol=False)
-    eye_mat = make_mat("TurtleEye", base_color=(0.04, 0.04, 0.05, 1.0), roughness=0.14, use_vcol=False)
+    eye_mat = make_mat("TurtleEye", base_color=(0.03, 0.025, 0.03, 1.0), roughness=0.10, use_vcol=False)
+    catchlight_mat = make_mat(
+        "EyeCatchlight",
+        base_color=(1.0, 0.96, 0.86, 1.0),
+        roughness=0.18,
+        emissive=(1.0, 0.94, 0.82),
+        emissive_strength=0.55,
+        use_vcol=False,
+    )
 
     # Domed carapace with subtle sculpted hexagonal scute ridges
     bm = bmesh.new()
@@ -162,16 +170,39 @@ def build_resident_turtle():
     bpy.ops.mesh.primitive_torus_add(major_radius=0.13, minor_radius=0.045, location=(0.42, 0, 0.29), rotation=(0, 0.45, 0))
     bpy.context.active_object.data.materials.append(scarf_mat)
 
-    for ey in (-0.085, 0.085):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=8, radius=0.026, location=(0.68, ey, 0.39))
-        bpy.context.active_object.data.materials.append(eye_mat)
+    for idx, ey in enumerate((-0.095, 0.095)):
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=0.030, location=(0.712, ey, 0.396))
+        eye_obj = bpy.context.active_object
+        eye_obj.name = f"TurtleEye_{idx}"
+        for p in eye_obj.data.polygons:
+            p.use_smooth = True
+        eye_obj.data.materials.append(eye_mat)
+
+        bpy.ops.mesh.primitive_ico_sphere_add(
+            subdivisions=2,
+            radius=0.0085,
+            location=(0.734, ey * 1.12, 0.408),
+        )
+        fleck_obj = bpy.context.active_object
+        fleck_obj.name = f"TurtleEyeCatchlight_{idx}"
+        for p in fleck_obj.data.polygons:
+            p.use_smooth = True
+        fleck_obj.data.materials.append(catchlight_mat)
     export_glb("resident_turtle.glb")
 
 
 def build_resident_fox():
     clear_scene()
     fur_mat = make_mat("FoxFur", roughness=0.84, use_vcol=True)
-    eye_mat = make_mat("FoxEye", base_color=(0.04, 0.04, 0.05, 1.0), roughness=0.12, use_vcol=False)
+    eye_mat = make_mat("FoxEye", base_color=(0.03, 0.025, 0.03, 1.0), roughness=0.10, use_vcol=False)
+    catchlight_mat = make_mat(
+        "EyeCatchlight",
+        base_color=(1.0, 0.96, 0.86, 1.0),
+        roughness=0.18,
+        emissive=(1.0, 0.94, 0.82),
+        emissive_strength=0.55,
+        use_vcol=False,
+    )
 
     # Organic seated fox torso + head + tapered snout
     bm = bmesh.new()
@@ -215,9 +246,31 @@ def build_resident_fox():
 
     create_mesh_obj("FoxBody", bm, fur_mat, fox_col)
 
-    for ey in (-0.075, 0.075):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=8, radius=0.024, location=(0.20, ey, 0.85))
-        bpy.context.active_object.data.materials.append(eye_mat)
+    for idx, ey in enumerate((-0.108, 0.108)):
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=0.028, location=(0.195, ey, 0.868))
+        eye_obj = bpy.context.active_object
+        eye_obj.name = f"FoxEye_{idx}"
+        for p in eye_obj.data.polygons:
+            p.use_smooth = True
+        eye_obj.data.materials.append(eye_mat)
+
+        bpy.ops.mesh.primitive_ico_sphere_add(
+            subdivisions=2,
+            radius=0.008,
+            location=(0.214, ey * 1.10, 0.879),
+        )
+        fleck_obj = bpy.context.active_object
+        fleck_obj.name = f"FoxEyeCatchlight_{idx}"
+        for p in fleck_obj.data.polygons:
+            p.use_smooth = True
+        fleck_obj.data.materials.append(catchlight_mat)
+
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=0.024, location=(0.366, 0.0, 0.802))
+    nose_obj = bpy.context.active_object
+    nose_obj.name = "FoxNose"
+    for p in nose_obj.data.polygons:
+        p.use_smooth = True
+    nose_obj.data.materials.append(eye_mat)
     export_glb("resident_fox.glb")
 
 

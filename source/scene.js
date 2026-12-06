@@ -1550,7 +1550,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
       grade.setFastPath(false);
       grade.setQualityScale(1.0);
       grade.setBloomEnabled(true);
-      grade.setSharpen(mobile ? 0.16 : 0.26);
+      grade.setSharpen(mobile ? 0.04 : 0.06);
       atmosphere.uniforms.uShaderDetail.value = 1.0;
       sun.castShadow = !deviceProfile.isSoftwareGL;
       shadowMoveStep = 12;
@@ -1566,7 +1566,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
         grade.setBloomEnabled(true);
       }
       grade.setQualityScale(0.80);
-      grade.setSharpen(0.14);
+      grade.setSharpen(0.03);
       atmosphere.uniforms.uShaderDetail.value = 0.72;
       sun.castShadow = !deviceProfile.isSoftwareGL;
       shadowMoveStep = 18;

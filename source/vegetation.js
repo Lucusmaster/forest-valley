@@ -277,13 +277,13 @@ export function addVegetation(
       shader.fragmentShader = "uniform float valleyFrost;\nuniform vec3 uSunDirection;\nuniform vec3 uSunTint;\nuniform float uStarStrength;\nuniform float uWeatherClear;\nuniform float uRainStrength;\nvarying float vWindWave;\nvarying float vBladeT;\nvarying vec3 vMeadowWorld;\n" + shader.fragmentShader;
       shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", `
         #include <color_fragment>
-        float rootAo = mix(0.64, 1.08, smoothstep(0.0, 0.48, vBladeT));
-        float meadowPatch = 0.93 + 0.09 * sin(vMeadowWorld.x * 0.24 + cos(vMeadowWorld.z * 0.21) * 1.4);
+        float rootAo = mix(0.80, 1.14, smoothstep(0.0, 0.55, vBladeT));
+        float meadowPatch = 0.94 + 0.08 * sin(vMeadowWorld.x * 0.24 + cos(vMeadowWorld.z * 0.21) * 1.4);
         vec3 viewDir = normalize(vMeadowWorld - cameraPosition);
         vec3 sunDir = normalize(uSunDirection);
-        float translucency = pow(max(dot(viewDir, sunDir), 0.0), 3.0) * vBladeT * 0.36 * (1.0 - 0.65 * uStarStrength) * (0.16 + 0.84 * uWeatherClear);
-        vec3 wetGrass = mix(vec3(1.0), vec3(0.75, 0.87, 0.89), uRainStrength * 0.55);
-        diffuseColor.rgb = diffuseColor.rgb * rootAo * meadowPatch * wetGrass * (0.94 + 0.10 * vWindWave) + uSunTint * vec3(0.24, 0.44, 0.18) * translucency;
+        float translucency = pow(max(dot(viewDir, sunDir), 0.0), 2.4) * vBladeT * 0.44 * (1.0 - 0.65 * uStarStrength) * (0.20 + 0.80 * uWeatherClear);
+        vec3 wetGrass = mix(vec3(1.0), vec3(0.80, 0.90, 0.88), uRainStrength * 0.50);
+        diffuseColor.rgb = diffuseColor.rgb * rootAo * meadowPatch * wetGrass * (0.96 + 0.08 * vWindWave) + uSunTint * vec3(0.28, 0.46, 0.18) * translucency;
         float frozenTip = valleyFrost * smoothstep(.38,.89,vBladeT) *
           (.73 + .27 * sin(vMeadowWorld.x*3.8+vMeadowWorld.z*4.4));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.55,.68,.76), frozenTip * .78);
@@ -293,22 +293,22 @@ export function addVegetation(
     return material;
   }
   const closeGrassMat = meadowFlutter(new T.MeshLambertMaterial({
-    vertexColors: true, side: T.DoubleSide, emissive: 0x26522c, emissiveIntensity: 0.24,
-  }), 0.38, closeMeadowDistance, 6);
+    vertexColors: true, side: T.DoubleSide, emissive: 0x4c783c, emissiveIntensity: 0.30,
+  }), 0.42, closeMeadowDistance, 6);
   const midGrassMat = meadowFlutter(new T.MeshLambertMaterial({
-    vertexColors: true, side: T.DoubleSide, emissive: 0x28522d, emissiveIntensity: 0.23,
-  }), 0.35, midMeadowDistance, 11);
+    vertexColors: true, side: T.DoubleSide, emissive: 0x4e7a3e, emissiveIntensity: 0.29,
+  }), 0.38, midMeadowDistance, 11);
   const farGrassMat = meadowFlutter(new T.MeshLambertMaterial({
-    vertexColors: true, side: T.DoubleSide, emissive: 0x2a542f, emissiveIntensity: 0.24,
-  }), 0.30, farMeadowDistance, 18);
+    vertexColors: true, side: T.DoubleSide, emissive: 0x527c42, emissiveIntensity: 0.28,
+  }), 0.32, farMeadowDistance, 18);
   const lushDaisyMat = meadowFlutter(new T.MeshLambertMaterial({
-    vertexColors: true, side: T.DoubleSide, emissive: 0x5c6848, emissiveIntensity: 0.20,
+    vertexColors: true, side: T.DoubleSide, emissive: 0x62704a, emissiveIntensity: 0.24,
   }), 0.30, midMeadowDistance, 10);
-  batch("lushCloseA", fineGrassGeometry(T, rng(31047), 48, "close"), closeGrassMat, closeMeadowTiles);
-  batch("lushCloseB", fineGrassGeometry(T, rng(77419), 48, "close"), closeGrassMat, closeMeadowTiles);
-  batch("lushMidA", fineGrassGeometry(T, rng(81023), 34, "mid"), midGrassMat, midMeadowTiles);
-  batch("lushMidB", fineGrassGeometry(T, rng(94117), 34, "mid"), midGrassMat, midMeadowTiles);
-  batch("lushFar", fineGrassGeometry(T, rng(52891), 18, "far"), farGrassMat, farMeadowTiles);
+  batch("lushCloseA", fineGrassGeometry(T, rng(31047), 64, "close"), closeGrassMat, closeMeadowTiles);
+  batch("lushCloseB", fineGrassGeometry(T, rng(77419), 64, "close"), closeGrassMat, closeMeadowTiles);
+  batch("lushMidA", fineGrassGeometry(T, rng(81023), 44, "mid"), midGrassMat, midMeadowTiles);
+  batch("lushMidB", fineGrassGeometry(T, rng(94117), 44, "mid"), midGrassMat, midMeadowTiles);
+  batch("lushFar", fineGrassGeometry(T, rng(52891), 24, "far"), farGrassMat, farMeadowTiles);
   batch("meadowDaisies", meadowDaisiesGeometry(T, rng(66301)), lushDaisyMat, midMeadowTiles);
   batch("fern", atlasCard(0, 1, "ground"), woodland);
   batch("grass", atlasCard(1, 1, "ground"), woodland);
@@ -1842,12 +1842,12 @@ function meadowGeometry(T, random, woodland = false) {
   return geometry;
 }
 
-function fineGrassGeometry(T, random, bladeCount = 48, tier = "close") {
+function fineGrassGeometry(T, random, bladeCount = 64, tier = "close") {
   const positions = [], normals = [], colors = [], indices = [];
-  const rootColor = new T.Color("#254a2e");
-  const midColor = new T.Color("#4f9144");
-  const tipColor = new T.Color("#8cc85e");
-  const warmTip = new T.Color("#a8d46e");
+  const rootColor = new T.Color("#4e7242");
+  const midColor = new T.Color("#70a352");
+  const tipColor = new T.Color("#a8d26e");
+  const warmTip = new T.Color("#c6de7e");
   const tint = new T.Color();
   function addVertex(x, y, z, nx, ny, nz, col) {
     positions.push(x, y, z);
@@ -1855,9 +1855,9 @@ function fineGrassGeometry(T, random, bladeCount = 48, tier = "close") {
     colors.push(col.r, col.g, col.b);
     return positions.length / 3 - 1;
   }
-  // 2 height segments + pointed tip (3 tris/blade) keeps 48-blade close clumps blazing fast
-  const segs = 2;
-  const maxR = tier === "close" ? 0.36 : tier === "mid" ? 0.52 : 0.72;
+  // 3 arched segments for close/mid clumps give silky, lush, non-spiky meadow blades
+  const segs = tier === "far" ? 2 : 3;
+  const maxR = tier === "close" ? 0.42 : tier === "mid" ? 0.58 : 0.78;
   for (let i = 0; i < bladeCount; i++) {
     const rDist = Math.sqrt((i + 0.3) / bladeCount) * maxR;
     const placeAngle = i * goldenAngle + (random() - 0.5) * 0.45;
@@ -1867,23 +1867,23 @@ function fineGrassGeometry(T, random, bladeCount = 48, tier = "close") {
     const dx = Math.cos(yaw), dz = Math.sin(yaw);
     const hTier = i % 3;
     const height = tier === "far"
-      ? (0.28 + random() * 0.28)
-      : hTier === 0 ? (0.18 + random() * 0.14)
-      : hTier === 1 ? (0.30 + random() * 0.18)
-      : (0.46 + random() * 0.22);
-    const lean = height * (0.32 + random() * 0.42);
+      ? (0.30 + random() * 0.28)
+      : hTier === 0 ? (0.20 + random() * 0.14)
+      : hTier === 1 ? (0.32 + random() * 0.18)
+      : (0.44 + random() * 0.22);
+    const lean = height * (0.48 + random() * 0.52);
     const baseW = tier === "close"
-      ? (0.008 + random() * 0.006)
-      : tier === "mid" ? (0.011 + random() * 0.006)
-      : (0.016 + random() * 0.008);
-    const shadeVar = 0.84 + random() * 0.30;
-    const warmMix = random() * 0.35;
+      ? (0.019 + random() * 0.013)
+      : tier === "mid" ? (0.024 + random() * 0.014)
+      : (0.032 + random() * 0.016);
+    const shadeVar = 0.88 + random() * 0.24;
+    const warmMix = random() * 0.42;
     const ring = [];
     for (let s = 0; s < segs; s++) {
       const t = s / segs;
-      const w = baseW * (1 - t * 0.68);
+      const w = baseW * (1 - t * 0.62);
       const reach = lean * t * t;
-      const rise = height * t * (1 - t * 0.14);
+      const rise = height * t * (1 - t * 0.22);
       const cx = bx + dx * reach;
       const cz = bz + dz * reach;
       tint.copy(rootColor).lerp(midColor, Math.min(1, t * 1.55)).multiplyScalar(shadeVar);

@@ -587,10 +587,10 @@ export function createSurfaceKit(
   };
   barkMaterial.customProgramCacheKey = () => "valley-organic-bark-v3";
 
-  applyAntiTilingMicroDetail(groundMaterial, { microScale: 5.5, microStrength: 0.26 });
-  applyAntiTilingMicroDetail(rockMaterial, { microScale: 6.2, microStrength: 0.28 });
-  applyAntiTilingMicroDetail(woodMaterial, { microScale: 7.0, microStrength: 0.22 });
-  applyAntiTilingMicroDetail(barkMaterial, { microScale: 6.8, microStrength: 0.24 });
+  applyAntiTilingMicroDetail(groundMaterial, { microScale: 5.5, microStrength: 0.07 });
+  applyAntiTilingMicroDetail(rockMaterial, { microScale: 6.2, microStrength: 0.08 });
+  applyAntiTilingMicroDetail(woodMaterial, { microScale: 7.0, microStrength: 0.06 });
+  applyAntiTilingMicroDetail(barkMaterial, { microScale: 6.8, microStrength: 0.07 });
 
   // Asynchronously upgrade core natural materials to 1K CC0 WebP photogrammetry PBR sets
   // (gracefully keeps procedural fallbacks if assets have not been fetched).

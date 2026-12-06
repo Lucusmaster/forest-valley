@@ -580,22 +580,8 @@ export class ValleyGame {
   }
   moveStick(e) {
     const maxRadius = 46;
-    let ox = this.stickOrigin[0], oy = this.stickOrigin[1];
-    let rawDx = e.clientX - ox, rawDy = e.clientY - oy;
-    const rawDist = Math.hypot(rawDx, rawDy);
-    // Adaptive floating follow: when the thumb drags past the outer ring, smoothly pull
-    // the joystick origin along so reversing direction is immediate.
-    if (rawDist > maxRadius) {
-      const pullX = e.clientX - (rawDx / rawDist) * maxRadius;
-      const pullY = e.clientY - (rawDy / rawDist) * maxRadius;
-      ox = clamp(pullX, 66, Math.max(66, innerWidth * .48));
-      oy = clamp(pullY, 76, Math.max(76, innerHeight - 66));
-      this.stickOrigin = [ox, oy];
-      this.stick.style.left = ox + "px";
-      this.stick.style.top = oy + "px";
-      rawDx = e.clientX - ox;
-      rawDy = e.clientY - oy;
-    }
+    const ox = this.stickOrigin[0], oy = this.stickOrigin[1];
+    const rawDx = e.clientX - ox, rawDy = e.clientY - oy;
     const dx = rawDx / maxRadius;
     const dy = rawDy / maxRadius;
     const distance = Math.hypot(dx, dy);
@@ -604,7 +590,8 @@ export class ValleyGame {
     this.joy = { x: dx * direction, y: dy * direction };
     this.stickKnob.style.transform = "translate(" + (this.joy.x * 34) + "px," + (this.joy.y * 34) + "px)";
     this.stick.style.setProperty("--stick-angle", (distance ? Math.atan2(dx, -dy) : 0) + "rad");
-    if (power > .92) {
+    const keepSprint = this.stickSprint ? power > .82 : power > .92;
+    if (keepSprint) {
       this.stickFullAt ??= this.time;
     } else {
       this.stickFullAt = null;
@@ -746,13 +733,12 @@ export class ValleyGame {
       if (mobile && e.clientX < innerWidth * .50) {
         if (this.stickId !== null) return;
         this.stickId = e.pointerId;
-        const ox = clamp(e.clientX, 66, Math.max(66, innerWidth * .48));
-        const oy = clamp(e.clientY, 76, Math.max(76, innerHeight - 66));
+        const rect = this.stick.getBoundingClientRect();
+        const ox = rect.width ? rect.left + rect.width * 0.5 : 86;
+        const oy = rect.height ? rect.top + rect.height * 0.5 : innerHeight - 98;
         this.stickOrigin = [ox, oy];
-        this.stick.style.left = ox + "px";
-        this.stick.style.top = oy + "px";
-        this.stick.style.setProperty("--stick-angle", "0rad");
         this.stick.classList.add("stick-active");
+        this.moveStick(e);
       } else {
         if (this.touch.size) return;
         this.touch.set(e.pointerId, [e.clientX, e.clientY]);

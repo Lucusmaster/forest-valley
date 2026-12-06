@@ -133,21 +133,12 @@ const output = `
     vec2 edge = vUv - vec2(0.5, 0.48);
     color *= 1.0 - smoothstep(0.11, 0.5, dot(edge, edge)) * 0.085;
 
-    // Photoreal cinema pass: subtle periphery dispersion, micro-contact AO & AgX highlight rolloff
+    // Photoreal cinema pass: ultra-subtle periphery dispersion & AgX highlight rolloff
     vec2 radial = vUv - 0.5;
-    float ca = dot(radial, radial) * 0.0022;
-    color.r = mix(color.r, max(texture2D(frame, clamp(vUv + radial * ca, 0.001, 0.999)).r, 0.0), 0.42);
-    color.b = mix(color.b, max(texture2D(frame, clamp(vUv - radial * ca, 0.001, 0.999)).b, 0.0), 0.42);
+    float ca = dot(radial, radial) * 0.0008;
+    color.r = mix(color.r, max(texture2D(frame, clamp(vUv + radial * ca, 0.001, 0.999)).r, 0.0), 0.30);
+    color.b = mix(color.b, max(texture2D(frame, clamp(vUv - radial * ca, 0.001, 0.999)).b, 0.0), 0.30);
     float lumaLocal = dot(color, vec3(0.2126, 0.7152, 0.0722));
-    vec3 nbAvg = 0.25 * (
-      max(texture2D(frame, vUv + vec2(0.0, uFramePixel.y)).rgb, vec3(0.0)) +
-      max(texture2D(frame, vUv - vec2(0.0, uFramePixel.y)).rgb, vec3(0.0)) +
-      max(texture2D(frame, vUv + vec2(uFramePixel.x, 0.0)).rgb, vec3(0.0)) +
-      max(texture2D(frame, vUv - vec2(uFramePixel.x, 0.0)).rgb, vec3(0.0))
-    );
-    float avgNeighbor = dot(nbAvg, vec3(0.2126, 0.7152, 0.0722));
-    float microAo = clamp(1.0 - max(0.0, avgNeighbor - lumaLocal) * 1.15, 0.78, 1.0);
-    color *= microAo;
     float peakC = max(color.r, max(color.g, color.b));
     float desat = smoothstep(0.75, 2.4, peakC) * 0.36;
     color = mix(color, vec3(lumaLocal), desat);
@@ -155,9 +146,9 @@ const output = `
     gl_FragColor = vec4(color, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
-    // Subtle static grain softens banding without adding muddy dark noise.
-    float grain = (grainAt(floor(gl_FragCoord.xy)) - 0.5) * 0.0055;
-    grain += (grainAt(floor(gl_FragCoord.xy / vec2(2.9, 2.2)) + 317.0) - 0.5) * 0.002;
+    // Subtle static grain softens banding without adding harsh noise.
+    float grain = (grainAt(floor(gl_FragCoord.xy)) - 0.5) * 0.0030;
+    grain += (grainAt(floor(gl_FragCoord.xy / vec2(2.9, 2.2)) + 317.0) - 0.5) * 0.0012;
     gl_FragColor.rgb = clamp(gl_FragColor.rgb + grain, 0.0, 1.0);
   }
 `;
@@ -196,7 +187,7 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
     resolveDepthBuffer: gtaoEnabled,
   });
   const gtaoFrame = gtaoEnabled ? new WebGLRenderTarget(1, 1, { type, depthBuffer: false }) : null;
-  const gtaoPass = gtaoEnabled ? createValleyGtaoMaterial({ radius: 1.15, intensity: 0.72, bias: 0.035 }) : null;
+  const gtaoPass = gtaoEnabled ? createValleyGtaoMaterial({ radius: 0.95, intensity: 0.38, bias: 0.055 }) : null;
   const glow = new WebGLRenderTarget(1, 1, { type, depthBuffer: false });
   const blurBuffer = new WebGLRenderTarget(1, 1, { type, depthBuffer: false });
   const pixel = new Vector2();
@@ -205,7 +196,7 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
   const sunScreen = new Vector2(0.5, 0.5);
   const sunScatter = { value: 0 };
   const bloomScale = { value: 1 };
-  const sharpen = { value: mobile ? 0.16 : 0.26 };
+  const sharpen = { value: mobile ? 0.04 : 0.06 };
   let bloomEnabled = true;
   let fastPath = false;
   let qualityScale = 1.0;
