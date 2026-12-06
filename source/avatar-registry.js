@@ -27,7 +27,7 @@ function lanternTravelerV2(options) {
     appearance: options,
     tier: options.tier,
     lit: options.lit,
-    models: options.models ?? cachedTravelerV2Models,
+    models: options.models ?? cachedTravelerV2Models ?? globalThis.__VALLEY_TRAVELER_V2_MODELS__,
   });
   return {
     ...traveler,
