@@ -19,7 +19,7 @@ export const recipes = {
   "wood-harp": ["原木竖琴", { driftwood: 3, feather: 2 }]
 };
 export const campPoints = {
-  fire: [-34, 25], seat: [-37.2, 26.2], hanging: [-30.6, 23],
+  fire: [-34, 25], seat: [-35.85, 25.45], hanging: [-30.6, 23],
   feeder: [-33.4, 21], easel: [tarotStand.x, tarotStand.z], craft: [-30.8, 26.8]
 };
 export const warmTeapotPoint = { x: -32.86, z: 24.34 };
@@ -295,8 +295,34 @@ export function addForageCamp(scene, save, track, surfaces, reducedMotion, makeC
   });
   for (const stand of [fire, seat, hanging, feeder, easel]) freezeLocalTransform(stand);
   let day, points = [];
+  function syncPickups(t = 0, mood) {
+    if (!save) return;
+    const today = localDay(), { inventory } = save.data;
+    const still = reducedMotion.matches;
+    const motionTime = still ? 0 : t;
+    if (today !== day) {
+      day = today;
+      points = foragePoints(day);
+      points.forEach(({x, z}, i) => pickups[i].parent.position.set(x, walkHeight(x, z), z));
+    }
+    if (inventory.dailyForageDate !== day) {
+      inventory.dailyForageDate = day;
+      inventory.pickedIds = [];
+      save.schedule();
+    }
+    for (let i = 0; i < pickups.length; i++) {
+      pickups[i].parent.visible = !!points[i] && !inventory.pickedIds.includes(points[i].id);
+      if (!pickups[i].parent.visible) continue;
+      pickups[i].glint.position.y = .36 + Math.sin(motionTime * 1.7 + i) * .06;
+      pickups[i].glint.scale.setScalar(.029 + .006 * Math.sin(motionTime*2.1+i));
+    }
+    if (mood !== undefined) {
+      models.crystal.emissiveIntensity = mood === "twilight" || mood === "dusk" ? .65 : .12;
+    }
+  }
   return {
     get points() { return points; },
+    syncPickups,
     stats: fireEffect.stats,
     teapotVisible: () => tea.visible,
     easelStats: () => ({ ...cardState, standCardSources: [...cardState.standCardSources] }),
@@ -315,7 +341,7 @@ export function addForageCamp(scene, save, track, surfaces, reducedMotion, makeC
     },
     update(t, dt, mood, wind) {
       if (!save) return;
-      const today = localDay(), { camp, inventory } = save.data;
+      const { camp } = save.data;
       const still = reducedMotion.matches;
       const motionTime = still ? 0 : t;
       tea.visible = warmTeapotAvailable(save.data);
@@ -327,23 +353,7 @@ export function addForageCamp(scene, save, track, surfaces, reducedMotion, makeC
         puff.scale.set(.035 + age * .073, .045 + age * .045, .035 + age * .073);
         puff.material.opacity = .29 * Math.sin(Math.PI * age);
       }
-      if (today !== day) {
-        day = today;
-        points = foragePoints(day);
-        points.forEach(({x, z}, i) => pickups[i].parent.position.set(x, walkHeight(x, z), z));
-      }
-      if (inventory.dailyForageDate !== day) {
-        inventory.dailyForageDate = day;
-        inventory.pickedIds = [];
-        save.schedule();
-      }
-      for (let i = 0; i < pickups.length; i++) {
-        pickups[i].parent.visible = !!points[i] && !inventory.pickedIds.includes(points[i].id);
-        if (!pickups[i].parent.visible) continue;
-        pickups[i].glint.position.y = .36 + Math.sin(motionTime * 1.7 + i) * .06;
-        pickups[i].glint.scale.setScalar(.029 + .006 * Math.sin(motionTime*2.1+i));
-      }
-      models.crystal.emissiveIntensity = mood === "twilight" || mood === "dusk" ? .65 : .12;
+      syncPickups(t, mood);
       fireEffect.update(t, dt, camp.campfire !== "unlit", wind, still);
       shelter.visible = camp.campfire === "rain-shelter";
       cushion.visible = camp.seat === "cushion";

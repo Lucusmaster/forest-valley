@@ -267,6 +267,7 @@ export function createInteractions() {
         const inventory = g.save.data.inventory;
         inventory.pickedIds.push(item.id);
         inventory.materials[item.material] = (inventory.materials[item.material] || 0) + 1;
+        g.scene.forageCamp.syncPickups?.();
         g.save.schedule();
         g.audio.playNote(81, "kalimba");
         g.showDiscovery("拾起了" + materials[item.material], "已收入背包");

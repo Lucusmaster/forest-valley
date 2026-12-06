@@ -46,7 +46,7 @@ const noColliders = [];
 const blend = (rate, dt) => 1 - Math.exp(-rate * dt);
 const baseFov = 68;
 const focusShots = {
-  campfire: [-37.35, 26.95, 1.12, ...campPoints.fire, .76],
+  campfire: [-36.15, 26.05, 1.12, ...campPoints.fire, .76],
   lakeside: [lakePavilion.x - 1.76, lakePavilion.z + .9, 1.27, riverX(90), 88.4, .38],
 };
 const moves = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
@@ -57,7 +57,7 @@ const smoothstep = value => {
 };
 
 export class ValleyGame {
-  constructor(holder, audio, onPause, onMap, onCatch, options = {}) {
+  constructor(holder, audio, onPause, onMap, onCatch, fishingAccount, options = {}) {
     this.holder = holder;
     this.audio = audio;
     this.onPause = onPause;
@@ -238,21 +238,27 @@ export class ValleyGame {
       signal: this.controller.signal,
     });
     this.fishing = new FishingSession((phase, now, detail) => {
-      this.scene.setFishing(phase, now, detail, this.reduceMotion.matches, this.fishing.spot);
+      if (phase !== "starting" && phase !== "reeling") this.scene.setFishing(phase === "failed" ? "idle" : phase, now, detail, this.reduceMotion.matches, this.fishing.spot);
       if (phase === "caught") {
         this.clear();
         this.scene.pulse(this.fishing.spot.target.x, this.fishing.spot.target.z, .45);
         this.social?.ritual("fish", this.fishing.spot.target.x, this.fishing.spot.target.z);
         this.record(detail.id, 1);
         onCatch?.(detail);
-        if (!questEvent(this, "otter-1")) this.showDiscovery("钓到了" + detail.name, "已收入背包");
+        if (!questEvent(this, "otter-1")) this.showDiscovery("钓到了" + detail.name, detail.account ? "已存入账号渔获" : "已收入背包");
       }
       if (phase === "idle" && this.act.dataset.action === "skipFish") this.discovery.hidden = true;
       if (phase === "missed") this.showDiscovery("空钩", detail === "early" ? "提竿早了，等浮漂下沉时再试。" : "鱼已经游开了，可以重新抛竿。");
+      if (phase === "failed") this.showDiscovery("这次垂钓未能继续", {
+        cast_in_progress: "账号还有一竿正在等待，稍后再抛竿。",
+        cast_closed: "这一竿已结束，可以重新抛竿。",
+        account_changed: "登录账号已切换，请重新抛竿。",
+        login_required: "登录已过期，请返回心屿登录。"
+      }[detail] || "暂时连接不上渔获服务，请稍后再试。");
       if (phase === "waiting" || phase === "bite") {
         this.scene.pulse(this.fishing.spot.target.x, this.fishing.spot.target.z, phase === "bite" ? .44 : .30);
       }
-    });
+    }, fishingAccount);
     this.restoreProgress();
     this.bind();
     this.scene.mountMultiplayer(this).then(social => { this.social = social; }).catch(error => console.warn("Valley multiplayer unavailable", error));

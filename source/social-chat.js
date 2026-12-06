@@ -12,7 +12,7 @@ const group = (label, center, slots, height = 0) => ({ label, center, slots, hei
 const terraceZ = southPaths[0][1][1];
 const terraceX = z => (2.45 + riverX(z) - riverHalfWidth(z) - .32) / 2;
 export const SOCIAL_SEATS = Object.freeze({
-  "camp-fire": group("共坐篝火边", campPoints.seat, [[-37.2, 26.2, -1.9], [-36.45, 27.35, -1.9], [-36.4, 24.85, -1.55]], .42),
+  "camp-fire": group("共坐篝火边", campPoints.seat, [[-35.85, 25.45, -1.75], [-35.55, 26.55, -2.30], [-35.65, 24.30, -1.25]], .42),
   "lake-pavilion": group("在月湖亭共坐", [lakePavilion.x, lakePavilion.z + 1.15], [-.78, 0, .78].map(offset => [lakePavilion.x + offset, lakePavilion.z + 1.15, 0]), .30),
   "ridge-seat": group("在观景坡共坐", [seat.x, seat.z], [[seat.x - .68, seat.z, 0], [seat.x, seat.z, 0], [seat.x + .68, seat.z, 0]], .24),
   "waterfall-terrace": group("在观瀑台共坐", [terraceX(terraceZ), terraceZ], [-.72, .72].map(offset => [terraceX(terraceZ + offset), terraceZ + offset, -1.57]), .24),

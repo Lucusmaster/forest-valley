@@ -1823,6 +1823,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     return released = { geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures };
   }
   function updateZoneLife(t, dt, wind, sky, x, z) {
+    forageCamp.syncPickups(t, sky);
     if (streamer.isActiveForUpdate("north-camp")) {
       forageCamp.update(t, dt, sky, wind);
       garden.update(t, dt, sky, wind, x, z);
