@@ -1,4 +1,5 @@
 import * as T from "three";
+import { cardFaceUrl } from "./card-deck.js";
 
 export const cardWidth = .26, cardHeight = .43;
 const depth = .0048, corner = .013;
@@ -168,7 +169,7 @@ export function createTarotCards(track, anisotropy) {
     if (entry.texture) {
       entry.texture.dispose();
       track.delete(entry.texture);
-      entry.texture.image.close();
+      entry.texture.image?.close?.();
     }
     faces.delete(url);
   }
@@ -181,16 +182,21 @@ export function createTarotCards(track, anisotropy) {
       entry = { request, listeners: new Set(), texture: null, pending: true };
       faces.set(url, entry);
       fetch(url, { signal: request.signal, mode: url.startsWith("data:") ? "cors" : "same-origin",
-        redirect: "error", credentials: "same-origin" }).then(response => {
+        redirect: url.startsWith("../cards/") ? "follow" : "error", credentials: "same-origin" }).then(response => {
         if (response.ok && /^image\/(?:webp|jpeg|png|gif|avif)(?:;|$)/i.test(response.headers.get("content-type") || ""))
           return response.blob();
-      }).then(blob => blob && blob.size <= 3000000 ? createImageBitmap(blob, { imageOrientation: "flipY" }) : null)
-        .catch(() => null).then(bitmap => {
-          if (request.signal.aborted) { bitmap?.close(); return; }
+      }).then(blob => {
+        if (!blob || blob.size > 3000000) return null;
+        return createImageBitmap(blob, { imageOrientation: "flipY" })
+          .then(bitmap => ({ bitmap, flipY: false }))
+          .catch(() => createImageBitmap(blob).then(bitmap => ({ bitmap, flipY: true })));
+      }).catch(() => null).then(decoded => {
+          const bitmap = decoded?.bitmap ?? null;
+          if (request.signal.aborted) { bitmap?.close?.(); return; }
           entry.pending = false;
           if (bitmap) {
             entry.texture = prepare(new T.Texture(bitmap));
-            entry.texture.flipY = false;
+            entry.texture.flipY = decoded.flipY;
             entry.texture.needsUpdate = true;
           }
           for (const listener of entry.listeners) listener(entry.texture);
@@ -236,7 +242,7 @@ export function createTarotCards(track, anisotropy) {
           finish.value = card.tier || 1;
         }
         report = onSource;
-        const url = card?.image || "";
+        const url = card?.image || (card?.serial ? cardFaceUrl(card.id) : "");
         if (url === currentUrl) { report(source); return; }
         paint(null);
         unsubscribe?.();
