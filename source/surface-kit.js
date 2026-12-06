@@ -24,16 +24,69 @@ export function createSurfaceKit(
     tracked.add(value);
     return value;
   };
-  function canvasMap(paint, size = 512) {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = size;
-    const ctx = canvas.getContext("2d");
-    paint(ctx, size);
+  function canvasTexture(canvas, colorSpace = T.NoColorSpace) {
     const texture = keep(new T.CanvasTexture(canvas));
-    texture.colorSpace = T.SRGBColorSpace;
+    texture.colorSpace = colorSpace;
     texture.wrapS = texture.wrapT = T.RepeatWrapping;
     texture.anisotropy = 8;
     return texture;
+  }
+  function canvasMap(paint, size = 512) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    paint(canvas.getContext("2d"), size);
+    return canvasTexture(canvas, T.SRGBColorSpace);
+  }
+  function heightTexture(heightCanvas, writePixel) {
+    const { width, height } = heightCanvas;
+    const heights = heightCanvas.getContext("2d").getImageData(0, 0, width, height).data;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    const pixels = ctx.createImageData(width, height);
+    const sample = (x, y) => heights[((y + height) % height * width + (x + width) % width) * 4] / 255;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        writePixel(pixels.data, i, x, y, sample);
+        pixels.data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(pixels, 0, 0);
+    return canvasTexture(canvas);
+  }
+  function heightCanvasToNormalMap(heightCanvas, strength = 2.4) {
+    return heightTexture(heightCanvas, (pixels, i, x, y, h) => {
+      const tl = h(x - 1, y - 1), t = h(x, y - 1), tr = h(x + 1, y - 1);
+      const l = h(x - 1, y), r = h(x + 1, y);
+      const bl = h(x - 1, y + 1), b = h(x, y + 1), br = h(x + 1, y + 1);
+      const nx = (tl + 2 * l + bl - tr - 2 * r - br) * strength / 4;
+      // Canvas rows increase downward, while texture V increases upward.
+      const ny = (bl + 2 * b + br - tl - 2 * t - tr) * strength / 4;
+      const invLength = 1 / Math.hypot(nx, ny, 1);
+      pixels[i] = (nx * invLength * .5 + .5) * 255;
+      pixels[i + 1] = (ny * invLength * .5 + .5) * 255;
+      pixels[i + 2] = (invLength * .5 + .5) * 255;
+    });
+  }
+  function heightCanvasToRoughnessMap(heightCanvas, roughMin = 0.65, roughMax = 0.96) {
+    return heightTexture(heightCanvas, (pixels, i, x, y, h) => {
+      pixels[i] = pixels[i + 1] = pixels[i + 2] = 255 * (roughMax + (roughMin - roughMax) * h(x, y));
+    });
+  }
+  function canvasPbrSet(paint, size = 512, { strength, roughMin, roughMax } = {}) {
+    const heightCanvas = document.createElement("canvas");
+    heightCanvas.width = heightCanvas.height = size;
+    const heightCtx = heightCanvas.getContext("2d", { willReadFrequently: true });
+    heightCtx.fillStyle = "#808080";
+    heightCtx.fillRect(0, 0, size, size);
+    const map = canvasMap((ctx) => paint(ctx, heightCtx, size), size);
+    return {
+      map,
+      normalMap: heightCanvasToNormalMap(heightCanvas, strength),
+      roughnessMap: heightCanvasToRoughnessMap(heightCanvas, roughMin, roughMax),
+    };
   }
   function grain(ctx, size, palette, frequency, amplitude = 16) {
     const pixels = ctx.createImageData(size, size);
@@ -122,7 +175,7 @@ export function createSurfaceKit(
       ctx.stroke();
     }
   });
-  const woodMap = canvasMap((ctx, size) => {
+  const woodMap = canvasPbrSet((ctx, heightCtx, size) => {
     grain(ctx, size, [168, 149, 126], 7, 13);
     const knots = [[.24, .28, 1], [.74, .65, -1], [.51, .84, 1]];
     const period = 2 * Math.PI / size;
@@ -132,17 +185,22 @@ export function createSurfaceKit(
       const dark = i % 9 < 6;
       ctx.strokeStyle = dark ? "rgba(65,42,28,.20)" : "rgba(231,209,176,.21)";
       ctx.lineWidth = wide ? 4 + random() * 17 : .32 + random() ** 2 * 2.3;
-      ctx.beginPath();
+      const grainLine = new Path2D();
       for (let x = 0; x <= size; x += 4) {
         let bend = Math.sin(x * period + y * .048) * (4 + 3 * Math.sin(y * .066));
         for (const [kx, ky, hand] of knots) {
           const dx = (x / size - kx) * 9, dy = (y / size - ky) * 12;
           bend += (dy + hand * .26) * 27 * Math.exp(-dx * dx - dy * dy);
         }
-        if (x === 0) ctx.moveTo(x, y + bend);
-        else ctx.lineTo(x, y + bend);
+        if (x === 0) grainLine.moveTo(x, y + bend);
+        else grainLine.lineTo(x, y + bend);
       }
-      ctx.stroke();
+      ctx.stroke(grainLine);
+      if (!wide && dark) {
+        heightCtx.strokeStyle = "rgba(33,33,33,.44)";
+        heightCtx.lineWidth = ctx.lineWidth;
+        heightCtx.stroke(grainLine);
+      }
     }
     for (const [u, v, hand] of knots) {
       ctx.fillStyle = "rgba(64,42,29,.47)";
@@ -170,7 +228,7 @@ export function createSurfaceKit(
       ctx.fill();
     }
   });
-  const barkMap = canvasMap((ctx, size) => {
+  const barkMap = canvasPbrSet((ctx, heightCtx, size) => {
     grain(ctx, size, [127, 108, 87], 11, 27);
     // Broken plates have chipped edges, a pale lip and a dark recessed side.
     const barkTones = ["#775e49", "#917460", "#675749", "#a18b71", "#897962", "#7c6b54"];
@@ -189,19 +247,24 @@ export function createSurfaceKit(
         const paint = barkTones[Math.floor(random() * barkTones.length)];
         for (const offset of [-size, 0, size]) {
           if (x + offset < -40 || x + offset > size + 40) continue;
-          ctx.beginPath();
+          const plate = new Path2D();
           points.forEach(([px, py], corner) => {
-            if (corner === 0) ctx.moveTo(px + offset, py);
-            else ctx.lineTo(px + offset, py);
+            if (corner === 0) plate.moveTo(px + offset, py);
+            else plate.lineTo(px + offset, py);
           });
-          ctx.closePath();
+          plate.closePath();
+          heightCtx.fillStyle = "#a7a7a7";
+          heightCtx.fill(plate);
+          heightCtx.lineWidth = .7 + width * .09;
+          heightCtx.strokeStyle = "rgba(40,40,40,.7)";
+          heightCtx.stroke(plate);
           ctx.fillStyle = paint;
           ctx.globalAlpha = .61;
-          ctx.fill();
+          ctx.fill(plate);
           ctx.globalAlpha = 1;
           ctx.strokeStyle = "rgba(43,35,30,.50)";
           ctx.lineWidth = .7 + width * .09;
-          ctx.stroke();
+          ctx.stroke(plate);
           ctx.beginPath();
           ctx.moveTo(points[0][0] + offset + 2, points[0][1] + 2);
           ctx.lineTo(points[7][0] + offset + 2, points[7][1]);
@@ -235,10 +298,18 @@ export function createSurfaceKit(
       }
     }
   });
-  const ceramicTileMap = canvasMap((ctx, size) => {
+  const ceramicTileMap = canvasPbrSet((ctx, heightCtx, size) => {
     const r = rng(9131);
     grain(ctx, size, [182, 188, 190], 8, 10);
     const cols = 8, rows = 8, cw = size / cols, rh = size / rows;
+    heightCtx.fillStyle = "#505050";
+    heightCtx.fillRect(0, 0, size, size);
+    heightCtx.fillStyle = "#d8d8d8";
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        heightCtx.fillRect(col * cw + 2, row * rh + 2, cw - 4, rh - 4);
+      }
+    }
     for (let c = 0; c < cols; c++) {
       const x = c * cw;
       const g = ctx.createLinearGradient(x, 0, x + cw, 0);
@@ -260,13 +331,17 @@ export function createSurfaceKit(
       ctx.fillStyle = r() > 0.5 ? "rgba(32,38,40,0.11)" : "rgba(224,228,224,0.08)";
       ctx.fillRect(r() * size, r() * size, 1.5 + r() * 3, 1.5 + r() * 3);
     }
-  }, 256);
-  const plasterStoneMap = canvasMap((ctx, size) => {
+  }, 512, { strength: 1.6, roughMin: .56, roughMax: .94 });
+  const plasterStoneMap = canvasPbrSet((ctx, heightCtx, size) => {
     const r = rng(4729);
     grain(ctx, size, [212, 208, 200], 8, 9);
     for (let i = 0; i < 1100; i++) {
       ctx.fillStyle = r() > 0.45 ? "rgba(72,68,62,0.08)" : "rgba(246,242,234,0.10)";
       ctx.fillRect(r() * size, r() * size, 2 + r() * 5, 1.5 + r() * 4);
+    }
+    heightCtx.fillStyle = "rgba(35,35,35,.45)";
+    for (let i = 0; i < 2400; i++) {
+      heightCtx.fillRect(r() * size, r() * size, .7 + r() * 1.8, .7 + r() * 1.8);
     }
     for (let i = 0; i < 40; i++) {
       ctx.fillStyle = "rgba(88,82,74,0.055)";
@@ -274,24 +349,30 @@ export function createSurfaceKit(
       ctx.ellipse(r() * size, r() * size, 8 + r() * 22, 4 + r() * 14, r() * Math.PI, 0, Math.PI * 2);
       ctx.fill();
     }
-  }, 256);
-  const archTextures = { wood: woodMap, tile: ceramicTileMap, plaster: plasterStoneMap };
+  });
+  const archTextures = { wood: woodMap.map, tile: ceramicTileMap.map, plaster: plasterStoneMap.map };
 
-  function textured(map, extra) {
-    return keep(
-      new T.MeshStandardMaterial({
-        color: 0xffffff,
-        map,
-        bumpMap: map,
-        bumpScale: 0.055,
-        roughness: 0.92,
-        metalness: 0,
-        ...extra,
-      }),
-    );
+  function pbrChannels({ map, normalMap, roughnessMap }, normalStrength = .85) {
+    return { map, normalMap, roughnessMap, normalScale: new T.Vector2(normalStrength, normalStrength) };
+  }
+  const archPbr = {
+    wood: pbrChannels(woodMap, .55),
+    tile: { ...pbrChannels(ceramicTileMap, .52), envMapIntensity: 1.05 },
+    plaster: { ...pbrChannels(plasterStoneMap, .45), map: null },
+  };
+
+  function textured(source, { normalStrength, ...extra } = {}) {
+    const singleMap = source.isTexture;
+    return keep(new T.MeshStandardMaterial({
+      color: 0xffffff,
+      metalness: 0,
+      ...(singleMap
+        ? { map: source, bumpMap: source, bumpScale: .055, roughness: .92, ...extra }
+        : { ...extra, ...pbrChannels(source, normalStrength), bumpMap: null, roughness: 1.0 }),
+    }));
   }
   // Small angular chips settle into the compacted earth between the fern beds.
-  const trailMap = canvasMap((ctx, size) => {
+  const trailMap = canvasPbrSet((ctx, heightCtx, size) => {
     grain(ctx, size, [151, 134, 111], 7, 19);
     const chip = ["#736e63", "#afa58f", "#8c877b", "#b9aa8c", "#695e50"];
     for (let i = 0; i < 5200; i++) {
@@ -299,12 +380,14 @@ export function createSurfaceKit(
       const r = 0.46 + random() ** 3 * 4.8, a = random() * Math.PI;
       const dx = Math.cos(a) * r, dy = Math.sin(a) * r;
       ctx.fillStyle = chip[i % chip.length];
-      ctx.beginPath();
-      ctx.moveTo(x - dx, y - dy);
-      ctx.lineTo(x - dy * 0.41, y + dx * 0.41);
-      ctx.lineTo(x + dx * 0.90, y + dy * 0.90);
-      ctx.lineTo(x + dy * 0.24, y - dx * 0.24);
-      ctx.fill();
+      const pebble = new Path2D();
+      pebble.moveTo(x - dx, y - dy);
+      pebble.lineTo(x - dy * 0.41, y + dx * 0.41);
+      pebble.lineTo(x + dx * 0.90, y + dy * 0.90);
+      pebble.lineTo(x + dy * 0.24, y - dx * 0.24);
+      ctx.fill(pebble);
+      heightCtx.fillStyle = r > 2 ? "#bdbdbd" : "#a0a0a0";
+      heightCtx.fill(pebble);
       if (r > 2.0) {
         ctx.beginPath();
         ctx.moveTo(x - dx, y - dy);
@@ -317,7 +400,7 @@ export function createSurfaceKit(
   });
   function terrainFinish(material, isTrail) {
     material.onBeforeCompile = (shader) => {
-      shader.uniforms.detailMap = { value: isTrail ? trailMap : soilMap };
+      shader.uniforms.detailMap = { value: isTrail ? trailMap.map : soilMap };
       shader.uniforms.valleyWetness = wetness;
       shader.uniforms.valleyFrost = frost;
       const surfaceVarying = isTrail ? "varying float vTread; varying vec2 vHabitat;" : "varying vec3 vStoneNormal;";
@@ -344,7 +427,8 @@ export function createSurfaceKit(
         `${isTrail ? `
         vec2 tiles = vSurfaceWorld.xz;
         vec3 mossPaint = texture2D(map, vMapUv).rgb;
-        vec3 gravel = texture2D(detailMap, tiles * .49 + vec2(.22,-.17)).rgb;
+        vec2 gravelUv = tiles * .49 + vec2(.22,-.17);
+        vec3 gravel = texture2D(detailMap, gravelUv).rgb;
         vec2 diagonal = vec2(tiles.x * .11 - tiles.y * .08, tiles.y * .11 + tiles.x * .08);
         vec3 litter = texture2D(map, diagonal).rgb;
         float green = smoothstep(-.032, .071, mossPaint.g - mossPaint.r);
@@ -362,9 +446,8 @@ export function createSurfaceKit(
         float puddle = valleyWetness * smoothstep(0.60, 0.86, puddleField + treadMask * 0.18) * (0.28 + 0.72 * treadMask);
         float wetRim = valleyWetness * smoothstep(0.46, 0.70, puddleField + treadMask * 0.18);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.77, 0.80), wetRim * 0.65);
-        float relief = mix(mossPaint.g * .35 + leafMould * gravel.g * .13, gravel.g * .32, treadMask) * (1.0 - puddle * 0.88);
-        float surfaceRoughness = mix(.95 - silt * .18, .82, treadMask);
-        float waterline = .51 + litter.r * 2.2 + relief;` : `
+        float surfaceRoughness = mix(.95 - silt * .18, texture2D(roughnessMap, gravelUv).g, treadMask);
+        float waterline = .51 + litter.r * 2.2;` : `
         // Blend the three projections on oblique faces. Large slabs and small chips share a scale.
         vec3 stonePosition = vSurfaceWorld * vec3(.46, .71, .46);
         vec3 axis = abs(normalize(vStoneNormal));
@@ -398,6 +481,11 @@ export function createSurfaceKit(
       );
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <normal_fragment_maps>",
+        isTrail ? `
+        vec3 gravelNormal = texture2D(normalMap, gravelUv).xyz * 2.0 - 1.0;
+        gravelNormal.xy *= normalScale * mix(.25, 1.0, treadMask) * (1.0 - puddle * .85)
+          * (1.0 - smoothstep(9.0, 30.0, length(vViewPosition)));
+        normal = normalize(getTangentFrame(-vViewPosition, normal, gravelUv) * gravelNormal);` :
         `// Use the height of the visible layer at a fixed world scale, dampened in rain to prevent 2x2 quad mosaic aliasing.
         vec2 pixelSize = max(vec2(length(dFdx(vViewPosition)), length(dFdy(vViewPosition))), vec2(.003));
         vec2 heightGradient = vec2(dFdx(relief), dFdy(relief)) / pixelSize;
@@ -423,7 +511,7 @@ export function createSurfaceKit(
     return material;
   }
   const groundMaterial = terrainFinish(
-    textured(soilMap, { vertexColors: true, bumpScale: 0.026 }), true,
+    textured({ ...trailMap, map: soilMap }, { vertexColors: true, normalStrength: .6 }), true,
   );
   const rockMaterial = terrainFinish(
     textured(rockMap, { vertexColors: true, bumpScale: 0.058 }), false,
@@ -431,8 +519,7 @@ export function createSurfaceKit(
   rockMaterial.color.multiplyScalar(2.25);
   const woodMaterial = textured(woodMap, {
     color: 0xc7b4a4,
-    roughness: 0.70,
-    bumpScale: 0.042,
+    normalStrength: .72,
   });
   woodMaterial.onBeforeCompile = (shader) => {
     shader.uniforms.valleyWetness = wetness;
@@ -440,12 +527,11 @@ export function createSurfaceKit(
       .replace("#include <map_fragment>",
         "#include <map_fragment>\nfloat woodVal = dot(diffuseColor.rgb, vec3(.299,.587,.114));\ndiffuseColor.rgb *= mix(.88, 1.08, smoothstep(.08, .36, woodVal));\ndiffuseColor.rgb *= mix(vec3(1.), vec3(.65,.71,.77), valleyWetness);")
       .replace("#include <roughnessmap_fragment>",
-        "#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(.64, .86, smoothstep(.18, .43, sampledDiffuseColor.g)), .40, valleyWetness * .82);");
+        "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .40, valleyWetness * .82);");
   };
   const barkMaterial = textured(barkMap, {
     color: 0xb4aca0,
-    roughness: 0.97,
-    bumpScale: 0.095,
+    normalStrength: .85,
   });
   barkMaterial.onBeforeCompile = (shader) => {
     shader.uniforms.mossDetailMap = { value: soilMap };
@@ -484,8 +570,7 @@ export function createSurfaceKit(
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <roughnessmap_fragment>",
       `#include <roughnessmap_fragment>
-      float baseBarkRough = mix(0.96, 0.76, smoothstep(0.09, 0.32, barkGrain));
-      roughnessFactor = mix(baseBarkRough, 0.34, valleyWetness * (0.45 + 0.55 * upperFace));`,
+      roughnessFactor = mix(roughnessFactor, 0.34, valleyWetness * (0.45 + 0.55 * upperFace));`,
     );
   };
   barkMaterial.customProgramCacheKey = () => "valley-organic-bark-v3";
@@ -1139,6 +1224,7 @@ export function createSurfaceKit(
     woodMaterial,
     barkMaterial,
     archTextures,
+    archPbr,
     water,
     update,
     ripple,

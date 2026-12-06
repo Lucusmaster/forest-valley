@@ -7,7 +7,6 @@ from mathutils import Vector
 
 SRC_BASE = os.environ.get("VALLEY_POLYHAVEN_INPUT", str(Path(__file__).resolve().parents[2] / "polyhaven"))
 OUT_DIR = str(Path(__file__).resolve().parents[1] / "models")
-os.makedirs(OUT_DIR, exist_ok=True)
 
 
 def clear_scene():
@@ -52,6 +51,37 @@ def sample_image_to_vertex_colors(obj, img, tint_fn=None):
                 r, g, b = tint_fn(r, g, b, nz, upness, v.co)
             col_attr.data[loop_idx].color = (r, g, b, 1.0)
     mesh.color_attributes.active_color = col_attr
+
+
+def apply_curvature_ao_to_vcol(obj, layer_name="Col", cavity_darkness=0.22, ridge_boost=0.05):
+    """Shade existing corner colors using signed, one-ring mesh curvature."""
+    mesh = obj.data
+    layer = mesh.color_attributes[layer_name]
+    vertices = mesh.vertices
+    normals = [v.normal for v in vertices]
+    sums = [0.0] * len(vertices)
+    counts = [0] * len(vertices)
+    for edge in mesh.edges:
+        a, b = edge.vertices
+        direction = vertices[b].co - vertices[a].co
+        if direction.length_squared == 0.0:
+            continue
+        direction.normalize()
+        sums[a] += direction.dot(normals[a])
+        sums[b] -= direction.dot(normals[b])
+        counts[a] += 1
+        counts[b] += 1
+
+    factors = []
+    for total, count in zip(sums, counts):
+        # Amplify the averaged edge projection so shallow folds remain visible.
+        concavity = 4.0 * total / max(1, count)
+        factors.append(1.0 - cavity_darkness * min(1.0, max(0.0, concavity))
+                       + ridge_boost * min(1.0, max(0.0, -concavity)))
+    for loop, corner in zip(mesh.loops, layer.data):
+        r, g, b, a = corner.color
+        factor = factors[loop.vertex_index]
+        corner.color = (*(min(1.0, max(0.0, c * factor)) for c in (r, g, b)), a)
 
 
 def find_diffuse_image(obj):
@@ -238,6 +268,7 @@ def process_rock_cliff():
         )
 
     sample_image_to_vertex_colors(obj, img, rock_tint)
+    apply_curvature_ao_to_vcol(obj)
     set_smooth_and_strip_materials(obj, keep_uv=True)
     export_glb([obj], "rock_cliff.glb", "NONE")
 
@@ -267,6 +298,7 @@ def process_rock_cliff():
         v.co.z = (v.co.z - min_z) * sz - 0.10
     crag.data.update()
     sample_image_to_vertex_colors(crag, c_img, rock_tint)
+    apply_curvature_ao_to_vcol(crag)
     set_smooth_and_strip_materials(crag, keep_uv=True)
     export_glb([crag], "rock_crag.glb", "NONE")
 
@@ -297,6 +329,7 @@ def process_boulders():
         decimate_object(target, 340, watertight=True, remesh_voxel=0.055)
         normalize_bounds(target, center_xy=True, z_mode="center", target_radius=1.0)
         sample_image_to_vertex_colors(target, img, boulder_tint)
+        apply_curvature_ao_to_vcol(target)
         set_smooth_and_strip_materials(target, keep_uv=True)
         export_glb([target], out_name, "NONE")
 
@@ -331,6 +364,7 @@ def process_dead_trunk_and_stump():
         return (min(1.0, r * 1.45 + 0.14), min(1.0, g * 1.42 + 0.13), min(1.0, b * 1.35 + 0.10))
 
     sample_image_to_vertex_colors(obj, img, bark_tint)
+    apply_curvature_ao_to_vcol(obj)
     set_smooth_and_strip_materials(obj, keep_uv=True)
     export_glb([obj], "fallen_log.glb", "NONE")
 
@@ -354,6 +388,7 @@ def process_dead_trunk_and_stump():
         v.co.z -= min_z + 0.05
     obj.data.update()
     sample_image_to_vertex_colors(obj, img, bark_tint)
+    apply_curvature_ao_to_vcol(obj)
     set_smooth_and_strip_materials(obj, keep_uv=True)
     export_glb([obj], "tree_stump.glb", "NONE")
 
@@ -410,10 +445,16 @@ def process_lantern():
         p.use_smooth = False
     while obj.data.uv_layers:
         obj.data.uv_layers.remove(obj.data.uv_layers[0])
+    colors = obj.data.color_attributes.new(name="Col", type="FLOAT_COLOR", domain="CORNER")
+    for corner in colors.data:
+        corner.color = (1.0, 1.0, 1.0, 1.0)
+    obj.data.color_attributes.active_color = colors
+    apply_curvature_ao_to_vcol(obj)
     export_glb([obj], "lantern.glb", "EXPORT")
 
 
 if __name__ == "__main__":
+    os.makedirs(OUT_DIR, exist_ok=True)
     process_rock_cliff()
     process_boulders()
     process_dead_trunk_and_stump()

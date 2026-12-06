@@ -1,3 +1,4 @@
+import { Vector3 } from "three";
 import { freezeLocalTransform } from "./static-meshes.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { bridgeDeck, clamp, onFishingDeck, paths, southStart, tarotStandClearance, trailMoments } from "./terrain.js";
@@ -9,6 +10,19 @@ import grassMaskURL from "./meadow-masks.webp";
 const turn = Math.PI * 2;
 const goldenAngle = Math.PI * (3 - Math.sqrt(5));
 
+export function applySphericalCrownNormals(geometry, crownCenter, upBias = 0.25) {
+  const position = geometry.attributes.position;
+  const normal = geometry.attributes.normal;
+  const radial = new Vector3(), up = new Vector3(0, 1, 0);
+  for (let i = 0; i < position.count; i++) {
+    radial.fromBufferAttribute(position, i).sub(crownCenter).normalize();
+    radial.lerp(up, upBias).normalize();
+    normal.setXYZ(i, radial.x, radial.y, radial.z);
+  }
+  normal.needsUpdate = true;
+  return geometry;
+}
+
 // The same alpha atlas gives needles, leaves, and the understory their fine edges.
 // Per-tree silhouettes, color, and growth direction are generated in world space.
 export function addVegetation(
@@ -19,7 +33,7 @@ export function addVegetation(
     riverHalfWidth = () => 3.3,
     bankDistance = (x, z) => waterDistance(x, z) - riverHalfWidth(z),
   },
-  { atlas, barkMaterial, tracked, colliders, mobile = false, atmosphereUniforms = null, frost, realmClearance },
+  { atlas, barkMaterial, tracked, colliders, mobile = false, useMsaa = !mobile, atmosphereUniforms = null, frost, realmClearance },
 ) {
   const layout = rng(734214);
   const time = { value: 0 };
@@ -86,11 +100,12 @@ export function addVegetation(
     }
     positions.needsUpdate = true;
     uv.needsUpdate = true;
-    geometry.computeVertexNormals();
+    if (shape === "ground") geometry.computeVertexNormals();
+    else applySphericalCrownNormals(geometry, new T.Vector3(shape === "spray" ? -.15 : 0, -.13, -.18));
     return geometry;
   }
 
-  function flutter(material, strength, tone = false, nearby = false, bends = false) {
+  function flutter(material, strength, tone = false, nearby = false, bends = false, crown = false) {
     material.onBeforeCompile = (shader) => {
       shader.uniforms.forestTime = time;
       shader.uniforms.windStrength = windStrength;
@@ -101,7 +116,7 @@ export function addVegetation(
         shader.uniforms.uStarStrength = atmosphereUniforms?.uStarStrength ?? { value: 0.0 };
         shader.uniforms.uWeatherClear = atmosphereUniforms?.uWeatherClear ?? { value: 1.0 };
         shader.uniforms.uRainStrength = atmosphereUniforms?.uRainStrength ?? { value: 0.0 };
-        shader.vertexShader = "varying vec3 vLeafWorld;\nvarying float vLeafElev;\n" + shader.vertexShader;
+        shader.vertexShader = "varying vec3 vLeafWorld;\nvarying float vLeafElev;\nvarying vec3 vLeafLocal;\n" + shader.vertexShader;
       }
       if (bends) {
         shader.uniforms.vegetationFootfall = footfall;
@@ -139,11 +154,12 @@ export function addVegetation(
             lw = instanceMatrix * lw;
           #endif
           vLeafWorld = (modelMatrix * lw).xyz;
+          vLeafLocal = position;
           vLeafElev = clamp(position.y + 0.35, 0.0, 1.0);` : ""),
       );
       if (tone) {
         shader.fragmentShader =
-          "uniform vec3 uSunDirection;\nuniform vec3 uSunTint;\nuniform float uStarStrength;\nuniform float uWeatherClear;\nuniform float uRainStrength;\nvarying vec3 vLeafWorld;\nvarying float vLeafElev;\n" +
+          "uniform vec3 uSunDirection;\nuniform vec3 uSunTint;\nuniform float uStarStrength;\nuniform float uWeatherClear;\nuniform float uRainStrength;\nvarying vec3 vLeafWorld;\nvarying float vLeafElev;\nvarying vec3 vLeafLocal;\n" +
           shader.fragmentShader;
         shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>",
           "#include <map_fragment>\n"
@@ -153,25 +169,30 @@ export function addVegetation(
           + "vec3 canopyShade = mix(vec3(.80,.93,.99), vec3(1.11,1.03,.82), smoothstep(.04,.38,brushValue));\n"
           + "float dapple = 0.93 + 0.07 * sin(vLeafWorld.x * 0.55 + vLeafWorld.z * 0.42);\n"
           + "float crownGrad = mix(0.79, 1.15, vLeafElev) * dapple;\n"
+          + (crown ? "float crownAo = mix(.68, 1.0, smoothstep(.04, .54, length(vec3(vLeafLocal.x, (vLeafLocal.y + .10) * .85, vLeafLocal.z))));\n" : "float crownAo = 1.0;\n")
           + "vec3 viewRay = normalize(vLeafWorld - cameraPosition);\n"
           + "float sss = pow(max(0.0, dot(viewRay, normalize(uSunDirection))), 3.0) * (0.45 + 0.55 * vLeafElev) * (0.18 + 0.82 * uWeatherClear);\n"
           + "vec3 wetFoliage = mix(vec3(1.0), vec3(0.76, 0.86, 0.90), uRainStrength * 0.58);\n"
-          + "diffuseColor.rgb = (leafPigment * canopyShade * crownGrad * wetFoliage) + uSunTint * vec3(0.24, 0.32, 0.12) * sss * (1.0 - 0.65 * uStarStrength);",
+          + "diffuseColor.rgb = (leafPigment * canopyShade * crownGrad * crownAo * wetFoliage) + uSunTint * vec3(0.24, 0.32, 0.12) * sss * (1.0 - 0.65 * uStarStrength);",
         );
       }
     };
-    material.customProgramCacheKey = () => "valley-foliage-v2-" + strength + "-" + tone + "-" + nearby + "-" + bends;
+    material.customProgramCacheKey = () => "valley-foliage-v2-" + strength + "-" + tone + "-" + nearby + "-" + bends + "-" + crown;
     return material;
   }
 
-  function foliage(strength, emissive, intensity, map = atlas) {
-    return flutter(new T.MeshLambertMaterial({
+  const foliageMaterials = [];
+  function foliage(strength, emissive, intensity, map = atlas, crown = true) {
+    const material = flutter(new T.MeshLambertMaterial({
       map,
-      alphaTest: 0.43,
+      alphaToCoverage: useMsaa,
+      alphaTest: useMsaa ? 0.35 : 0.43,
       side: T.DoubleSide,
       emissive,
       emissiveIntensity: intensity,
-    }), strength, true);
+    }), strength, true, false, false, crown);
+    foliageMaterials.push(material);
+    return material;
   }
 
   const trunks = flutedLimbGeometry(T);
@@ -180,7 +201,7 @@ export function addVegetation(
   const broadleaf = atlasCard(1, 0, "crown");
   const needles = foliage(0.037, 0x344e32, 0.13);
   const hardwood = foliage(0.04, 0x584d2b, 0.16);
-  const woodland = foliage(0.16, 0x3e412d, 0.12);
+  const woodland = foliage(0.16, 0x3e412d, 0.12, atlas, false);
   const foliageDepth = (strength) => flutter(new T.MeshDepthMaterial({
     depthPacking: T.RGBADepthPacking, map: atlas, alphaTest: 0.43, side: T.DoubleSide,
   }), strength);
@@ -199,7 +220,7 @@ export function addVegetation(
   const groveMaterial = foliage(0.018, 0x273c32, 0.10, groveAtlas);
   tracked.add(groveAtlas);
   for (let variant = 0; variant < 3; variant++) {
-    const crown = new T.PlaneGeometry(1, 1);
+    const crown = applySphericalCrownNormals(new T.PlaneGeometry(1, 1, 3, 2), new T.Vector3(0, -.18, -.23));
     const uv = crown.attributes.uv;
     for (let i = 0; i < uv.count; i++) {
       uv.setX(i, (variant + 0.012 + uv.getX(i) * 0.976) / 3);
@@ -1278,6 +1299,15 @@ export function addVegetation(
       seasonTint.set({ spring: 0xf1ffe5, summer: 0xffffff, autumn: 0xffbf72, winter: 0xe1e9f4 }[season]);
       seasonalMaterials.forEach((material, i) => material.color.copy(seasonalBases[i]).multiply(seasonTint));
     },
+    setMsaa(enabled) {
+      if (useMsaa === enabled) return;
+      useMsaa = enabled;
+      for (const material of foliageMaterials) {
+        material.alphaToCoverage = enabled;
+        material.alphaTest = enabled ? 0.35 : 0.43;
+        material.needsUpdate = true;
+      }
+    },
     setQuality(mode) {
       qualityMul = mode === "performance" ? 0.68 : mode === "balanced" ? 0.85 : 1.0;
     },
@@ -1676,12 +1706,13 @@ function brackenGeometry(T, random, fronds = 8, joints = 12) {
 function pineCrownAtlas(T, random) {
   const canvas = document.createElement("canvas");
   const tileWidth = 132, tileHeight = 230;
-  canvas.width = tileWidth * 3;
-  canvas.height = tileHeight;
+  canvas.width = 256 * 3;
+  canvas.height = 448;
   const ctx = canvas.getContext("2d");
   for (let variant = 0; variant < 3; variant++) {
     ctx.save();
-    ctx.translate(variant * tileWidth, 0);
+    ctx.translate(variant * 256, 0);
+    ctx.scale(256 / tileWidth, 448 / tileHeight);
     ctx.beginPath();
     ctx.rect(0, 0, tileWidth, tileHeight);
     ctx.clip();
@@ -1742,6 +1773,7 @@ function pineCrownAtlas(T, random) {
   }
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace;
+  texture.anisotropy = 4;
   return texture;
 }
 function meadowGeometry(T, random, woodland = false) {

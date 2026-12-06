@@ -143,13 +143,23 @@ export function extractMergedGeometry(root, { rotateY = 0, scale = 1 } = {}) {
 /**
  * Normalizes materials on an imported GLB subtree for Three.js wildlife/props.
  */
-export function prepareGLBMaterials(root, { doubleSide = false, emissive = null, emissiveIntensity = 0 } = {}) {
+export function prepareGLBMaterials(root, {
+  doubleSide = false, emissive = null, emissiveIntensity = 0,
+  minRoughness = 0.38, maxRoughness = 0.94, envMapIntensity = 0.85,
+} = {}) {
   root.traverse((obj) => {
     if (!obj.isMesh || !obj.material) return;
-    if (doubleSide) obj.material.side = T.DoubleSide;
-    if (emissive && !obj.material.emissive?.getHex()) {
-      obj.material.emissive = new T.Color(emissive);
-      obj.material.emissiveIntensity = emissiveIntensity;
+    const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const material of materials) {
+      if (doubleSide) material.side = T.DoubleSide;
+      if (emissive && material.emissive && !material.emissive.getHex()) {
+        material.emissive.set(emissive);
+        material.emissiveIntensity = emissiveIntensity;
+      }
+      if (typeof material.roughness === "number") {
+        material.roughness = T.MathUtils.clamp(material.roughness, minRoughness, maxRoughness);
+      }
+      if ("envMapIntensity" in material) material.envMapIntensity = envMapIntensity;
     }
     obj.castShadow = true;
     obj.receiveShadow = true;
@@ -161,7 +171,10 @@ export function preloadModels() {
   if (cache) return Promise.resolve(cache);
   if (loadingPromise) return loadingPromise;
   loadingPromise = import("three/addons/loaders/GLTFLoader.js").then(async ({ GLTFLoader }) => {
+    const { MeshoptDecoder } = await import("three/addons/libs/meshopt_decoder.module.js");
+    await MeshoptDecoder.ready;
     const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
     const assetEntries = Object.entries(ASSET_URLS);
     // Fetch all binary buffers in parallel, then parse & merge in small time-sliced batches
     // so decoding never causes a main-thread frame hitch while the user is exploring.
@@ -177,14 +190,14 @@ export function preloadModels() {
       for (const [key, sceneObj] of parsed) scenes[key] = sceneObj;
       if (i + 4 < fetched.length) await yieldMainThread();
     }
-    prepareGLBMaterials(scenes.heron, { doubleSide: true, emissive: "#524c3e", emissiveIntensity: 0.08 });
-    prepareGLBMaterials(scenes.fishGudgeon, { doubleSide: true, emissive: "#28362e", emissiveIntensity: 0.16 });
-    prepareGLBMaterials(scenes.fishCarp, { doubleSide: true, emissive: "#4a3e22", emissiveIntensity: 0.18 });
-    prepareGLBMaterials(scenes.fishChub, { doubleSide: true, emissive: "#273836", emissiveIntensity: 0.16 });
-    prepareGLBMaterials(scenes.dragonfly, { doubleSide: true });
+    prepareGLBMaterials(scenes.heron, { minRoughness: 0.18, doubleSide: true, emissive: "#524c3e", emissiveIntensity: 0.08 });
+    prepareGLBMaterials(scenes.fishGudgeon, { minRoughness: 0.18, doubleSide: true, emissive: "#28362e", emissiveIntensity: 0.16 });
+    prepareGLBMaterials(scenes.fishCarp, { minRoughness: 0.18, doubleSide: true, emissive: "#4a3e22", emissiveIntensity: 0.18 });
+    prepareGLBMaterials(scenes.fishChub, { minRoughness: 0.18, doubleSide: true, emissive: "#273836", emissiveIntensity: 0.16 });
+    prepareGLBMaterials(scenes.dragonfly, { minRoughness: 0.18, doubleSide: true });
     prepareGLBMaterials(scenes.butterfly, { doubleSide: true });
     prepareGLBMaterials(scenes.fishingRod);
-    prepareGLBMaterials(scenes.bobber);
+    prepareGLBMaterials(scenes.bobber, { minRoughness: 0.18 });
     prepareGLBMaterials(scenes.dockProps);
 
     const mergeSpecs = [

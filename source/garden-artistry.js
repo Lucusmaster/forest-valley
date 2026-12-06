@@ -145,11 +145,11 @@ function shadeGeometry(geo, base, variation, moss = 0) {
   return geo;
 }
 
-function plasterMaterial(plasterTex) {
+function plasterMaterial(plasterTex, pbr) {
   const material = matte("#ebe5d8", {
     roughness: .93,
     envMapIntensity: .24,
-    ...(plasterTex ? { bumpMap: plasterTex, bumpScale: .02 } : {}),
+    ...(pbr ?? (plasterTex ? { bumpMap: plasterTex, bumpScale: .02 } : {})),
   });
   material.onBeforeCompile = shader => {
     shader.vertexShader = "varying vec3 gardenPlaster;\n" + shader.vertexShader.replace(
@@ -1067,15 +1067,15 @@ function addRocker(scene, materials, primitives, track, colliders) {
 
 export function addGardenArtistry(scene, { track, colliders, surfaces, reducedMotion, onKnock, lightPool }) {
   const arch = surfaces?.archTextures || {};
-  const woodTex = arch.wood ? { map: arch.wood, bumpMap: arch.wood, bumpScale: .018 } : {};
-  const tileTex = arch.tile ? { map: arch.tile, bumpMap: arch.tile, bumpScale: .024 } : {};
-  const stoneTex = arch.plaster ? { bumpMap: arch.plaster, bumpScale: .022 } : {};
+  const woodTex = surfaces?.archPbr?.wood ?? (arch.wood ? { map: arch.wood, bumpMap: arch.wood, bumpScale: .018 } : {});
+  const tileTex = surfaces?.archPbr?.tile ?? (arch.tile ? { map: arch.tile, bumpMap: arch.tile, bumpScale: .024 } : {});
+  const stoneTex = surfaces?.archPbr?.plaster ?? (arch.plaster ? { bumpMap: arch.plaster, bumpScale: .022 } : {});
   const materials = {
-    plaster: plasterMaterial(arch.plaster),
+    plaster: plasterMaterial(arch.plaster, surfaces?.archPbr?.plaster),
     stone: matte("#747d80", { ...stoneTex, roughness: .90, envMapIntensity: .28 }),
     stoneTint: stoneMaterial(),
-    darkTile: matte("#3b4b53", { ...tileTex, roughness: .68, envMapIntensity: .38 }),
-    tileTint: matte("#ffffff", { ...tileTex, vertexColors: true, roughness: .68, envMapIntensity: .40 }),
+    darkTile: matte("#3b4b53", { ...tileTex, roughness: .68, envMapIntensity: 1.05 }),
+    tileTint: matte("#ffffff", { ...tileTex, vertexColors: true, roughness: .68, envMapIntensity: 1.05 }),
     wood: matte("#765a42", { ...woodTex, roughness: .74, envMapIntensity: .34 }),
     lacquer: matte("#463229", { ...woodTex, roughness: .64, envMapIntensity: .36 }),
     soffit: matte("#54463a", { ...woodTex, roughness: .78, envMapIntensity: .30 }),

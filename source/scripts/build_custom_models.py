@@ -2,8 +2,13 @@ import bpy
 import bmesh
 import math
 import os
+import sys
 from pathlib import Path
 from mathutils import Vector, Matrix
+
+# Blender's --python entry point does not put sibling scripts on sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from process_cc0_assets import apply_curvature_ao_to_vcol
 
 OUT_DIR = str(Path(__file__).resolve().parents[1] / "models")
 os.makedirs(OUT_DIR, exist_ok=True)
@@ -62,6 +67,7 @@ def paint_vcol(obj, color_fn):
             c = color_fn(v.co, v.normal)
             col.data[li].color = (c[0], c[1], c[2], 1.0)
     mesh.color_attributes.active_color = col
+    apply_curvature_ao_to_vcol(obj)
 
 
 def loft_rings(bm, rings, closed_caps=True):
@@ -70,18 +76,20 @@ def loft_rings(bm, rings, closed_caps=True):
     bm_rings = []
     for ring in rings:
         bm_rings.append([bm.verts.new(p) for p in ring])
+    faces = []
     for i in range(len(bm_rings) - 1):
         r0, r1 = bm_rings[i], bm_rings[i + 1]
         for j in range(n_ring):
             jn = (j + 1) % n_ring
-            bm.faces.new((r0[j], r0[jn], r1[jn], r1[j]))
+            faces.append(bm.faces.new((r0[j], r0[jn], r1[jn], r1[j])))
     if closed_caps:
         c0 = bm.verts.new(sum(rings[0], Vector()) / n_ring)
         c1 = bm.verts.new(sum(rings[-1], Vector()) / n_ring)
         for j in range(n_ring):
             jn = (j + 1) % n_ring
-            bm.faces.new((c0, bm_rings[0][jn], bm_rings[0][j]))
-            bm.faces.new((c1, bm_rings[-1][j], bm_rings[-1][jn]))
+            faces.append(bm.faces.new((c0, bm_rings[0][jn], bm_rings[0][j])))
+            faces.append(bm.faces.new((c1, bm_rings[-1][j], bm_rings[-1][jn])))
+        bmesh.ops.recalc_face_normals(bm, faces=faces)
     return bm_rings
 
 
@@ -119,9 +127,9 @@ def export_glb(objs, out_name, export_materials="EXPORT"):
 def build_heron():
     clear_scene()
     plumage_mat = make_mat("HeronPlumage", (0.94, 0.90, 0.82), roughness=0.86, use_vcol=True)
-    beak_mat = make_mat("HeronBeak", (0.78, 0.56, 0.22), roughness=0.45, use_vcol=True)
+    beak_mat = make_mat("HeronBeak", (0.78, 0.56, 0.22), roughness=0.25, use_vcol=True)
     leg_mat = make_mat("HeronLeg", (0.28, 0.24, 0.18), roughness=0.78)
-    eye_mat = make_mat("HeronEye", (0.04, 0.04, 0.04), roughness=0.12)
+    eye_mat = make_mat("HeronEye", (0.04, 0.04, 0.04), roughness=0.20)
 
     # Note: In Blender (X=right, Y=-ThreeJS_Z, Z=ThreeJS_Y).
     # So Three.js +Z forward = Blender -Y!
@@ -146,7 +154,7 @@ def build_heron():
         (-0.26, 0.60, 0.055, 0.050, 0.050), # neck base
     ]
     rings = []
-    sides = 14
+    sides = 18
     for yb, zb, rx, rzt, rzb in torso_profile:
         ring = []
         for i in range(sides):
@@ -187,8 +195,8 @@ def build_heron():
     n_rings = []
     for yb, zb, r in neck_pts:
         ring = []
-        for i in range(12):
-            a = i * math.tau / 12
+        for i in range(16):
+            a = i * math.tau / 16
             ring.append(Vector((math.cos(a) * r * 0.90, yb + math.sin(a) * r * 1.05, zb)))
         n_rings.append(ring)
     loft_rings(bm, n_rings, closed_caps=True)
@@ -205,7 +213,7 @@ def build_heron():
     ]
     h_rings = []
     for yb, zb, rx, rz in head_profile:
-        h_rings.append([Vector((math.cos(i * math.tau / 12) * rx, yb, zb + math.sin(i * math.tau / 12) * rz)) for i in range(12)])
+        h_rings.append([Vector((math.cos(i * math.tau / 16) * rx, yb, zb + math.sin(i * math.tau / 16) * rz)) for i in range(16)])
     loft_rings(bm, h_rings, closed_caps=True)
     # 2 trailing crest plumes
     for side in (-1, 1):
@@ -235,7 +243,7 @@ def build_heron():
     ]
     b_rings = []
     for yb, zb, rx, rz in beak_pts:
-        b_rings.append([Vector((math.cos(i * math.tau / 8) * rx, yb, zb + math.sin(i * math.tau / 8) * rz)) for i in range(8)])
+        b_rings.append([Vector((math.cos(i * math.tau / 10) * rx, yb, zb + math.sin(i * math.tau / 10) * rz)) for i in range(10)])
     loft_rings(bm, b_rings, closed_caps=True)
     beak_obj = create_mesh_obj("Beak", bm, beak_mat, parent=neck_grp)
     paint_vcol(beak_obj, lambda co, n: (
@@ -263,7 +271,7 @@ def build_heron():
         ]
         f_rings = []
         for yb, zb, rx, rz in fw_pts:
-            f_rings.append([Vector((sign * (math.cos(i * math.tau / 10) * rx * 0.55 + rx * 0.3), yb, zb + math.sin(i * math.tau / 10) * rz)) for i in range(10)])
+            f_rings.append([Vector((sign * (math.cos(i * math.tau / 13) * rx * 0.55 + rx * 0.3), yb, zb + math.sin(i * math.tau / 13) * rz)) for i in range(13)])
         loft_rings(bm, f_rings, closed_caps=True)
         fw_obj = create_mesh_obj(f"Folded{side_name}", bm, plumage_mat, parent=body_grp, location=(sign * 0.105, 0.04, 0.53))
         paint_vcol(fw_obj, lambda co, n: (
@@ -345,9 +353,9 @@ def build_heron():
 # ---------------------------------------------------------------------------
 def build_fish(out_name, length, depth, width, palette):
     clear_scene()
-    skin_mat = make_mat("FishSkin", (1.0, 1.0, 1.0), roughness=0.28, metalness=0.16, use_vcol=True)
+    skin_mat = make_mat("FishSkin", (1.0, 1.0, 1.0), roughness=0.24, metalness=0.16, use_vcol=True)
     fin_mat = make_mat("FishFin", (1.0, 1.0, 1.0), roughness=0.45, metalness=0.05, use_vcol=True)
-    eye_mat = make_mat("FishEye", (0.04, 0.06, 0.08), roughness=0.08)
+    eye_mat = make_mat("FishEye", (0.04, 0.06, 0.08), roughness=0.20)
 
     root = bpy.data.objects.new("FishRoot", None)
     bpy.context.collection.objects.link(root)
@@ -372,7 +380,7 @@ def build_fish(out_name, length, depth, width, palette):
     ]
     bm = bmesh.new()
     rings = []
-    sides = 14
+    sides = 18
     for xf, wf, dtf, dbf in sections:
         x = xf * length
         ring = []
@@ -500,15 +508,19 @@ def build_dragonfly():
     for yb, zb, r in segs:
         rings.append([Vector((math.cos(i * math.tau / 10) * r, yb, zb + math.sin(i * math.tau / 10) * r)) for i in range(10)])
     loft_rings(bm, rings, closed_caps=True)
-    # Twin compound eyes
-    for side in (-1, 1):
-        bmesh.ops.create_icosphere(bm, subdivisions=2, radius=0.013, matrix=Matrix.Translation((side * 0.011, -0.090, 0.006)))
     body = create_mesh_obj("Body", bm, shell_mat, parent=root)
     paint_vcol(body, lambda co, n: (
         0.22 if co.y < -0.08 else (0.30 + 0.14 * math.sin(co.y * 90)),
         0.55 if co.y < -0.08 else (0.64 + 0.12 * math.sin(co.y * 90)),
         0.50 if co.y < -0.08 else 0.56,
     ))
+
+    eye_mat = make_mat("DragonflyEye", (0.22, 0.55, 0.50), roughness=0.22)
+    bm = bmesh.new()
+    for side in (-1, 1):
+        bmesh.ops.create_icosphere(bm, subdivisions=2, radius=0.013,
+                                  matrix=Matrix.Translation((side * 0.011, -0.090, 0.006)))
+    create_mesh_obj("CompoundEyes", bm, eye_mat, parent=root)
 
     # 4 delicate veined wings: WingFL, WingFR, WingBL, WingBR
     for row, (y_attach, w_len, w_chord, sweep) in enumerate(((-0.052, 0.175, 0.036, -0.02), (-0.032, 0.165, 0.042, 0.035))):
@@ -608,7 +620,7 @@ def build_butterfly():
 def build_fishing_assets():
     # A. Bamboo Fishing Rod: length 1.0 along +Z_blender (= +Y_three) so it scales cleanly
     clear_scene()
-    bamboo_mat = make_mat("BambooRod", (0.76, 0.62, 0.36), roughness=0.48, use_vcol=True)
+    bamboo_mat = make_mat("BambooRod", (0.76, 0.62, 0.36), roughness=0.78, use_vcol=True)
     grip_mat = make_mat("RattanGrip", (0.45, 0.32, 0.19), roughness=0.82)
     brass_mat = make_mat("BrassGuide", (0.78, 0.72, 0.56), roughness=0.30, metalness=0.75)
 
@@ -657,7 +669,7 @@ def build_fishing_assets():
 
     # B. Carved Bobber (bobber.glb) & Lure (lure.glb)
     clear_scene()
-    bobber_mat = make_mat("BobberPaint", (1.0, 1.0, 1.0), roughness=0.35, use_vcol=True)
+    bobber_mat = make_mat("BobberPaint", (1.0, 1.0, 1.0), roughness=0.24, use_vcol=True)
     bm = bmesh.new()
     b_prof = [(-0.14, 0.006), (-0.09, 0.022), (-0.03, 0.058), (0.02, 0.068), (0.07, 0.054), (0.11, 0.024), (0.15, 0.008)]
     b_rings = [[Vector((math.cos(i * math.tau / 12) * r, math.sin(i * math.tau / 12) * r, z)) for i in range(12)] for z, r in b_prof]
@@ -707,7 +719,7 @@ def build_fishing_assets():
 def build_nature_details():
     # A. Lotus Flower (lotus_flower.glb): radius ~1.0, bottom at z=0
     clear_scene()
-    petal_mat = make_mat("LotusPetal", (1.0, 1.0, 1.0), roughness=0.55, use_vcol=True)
+    petal_mat = make_mat("LotusPetal", (1.0, 1.0, 1.0), roughness=0.78, use_vcol=True)
     bm = bmesh.new()
     for layer, (count, r_len, r_w, lift, cup) in enumerate((
         (9, 0.94, 0.25, 0.24, 0.14),
@@ -718,8 +730,8 @@ def build_nature_details():
             ang = k * math.tau / count + layer * 0.38
             ca, sa = math.cos(ang), math.sin(ang)
             grid = []
-            for j in range(7):
-                t = j / 6.0
+            for j in range(9):
+                t = j / 8.0
                 w = (math.sin(t ** 0.85 * math.pi) ** 0.65) * r_w
                 dist = 0.08 + t * r_len
                 z = 0.03 + (t * t) * lift
@@ -729,13 +741,13 @@ def build_nature_details():
                     pz = z + (s * s) * w * 0.42 + (1 - abs(s)) * (-cup * t * (1 - t))
                     row.append(bm.verts.new((dist * ca - sa * off, dist * sa + ca * off, pz)))
                 grid.append(row)
-            for j in range(6):
+            for j in range(8):
                 for s in range(4):
                     bm.faces.new((grid[j][s], grid[j + 1][s], grid[j + 1][s + 1], grid[j][s + 1]))
     # Golden seed pod receptacle
     pod = [
-        [Vector((math.cos(i * math.tau / 12) * 0.08, math.sin(i * math.tau / 12) * 0.08, 0.05)) for i in range(12)],
-        [Vector((math.cos(i * math.tau / 12) * 0.16, math.sin(i * math.tau / 12) * 0.16, 0.24)) for i in range(12)],
+        [Vector((math.cos(i * math.tau / 16) * 0.08, math.sin(i * math.tau / 16) * 0.08, 0.05)) for i in range(16)],
+        [Vector((math.cos(i * math.tau / 16) * 0.16, math.sin(i * math.tau / 16) * 0.16, 0.24)) for i in range(16)],
     ]
     loft_rings(bm, pod, closed_caps=True)
     lotus = create_mesh_obj("LotusFlower", bm, petal_mat)
@@ -786,13 +798,18 @@ def build_nature_details():
             z = 0.35 + (z - 0.35) * 0.22
         strata = 0.06 * math.sin(z * 14.0 + x * 2.5) + 0.08 * math.cos(x * 3.1 + y * 2.7)
         v.co = Vector((x * (1.0 + strata), y * (1.0 + strata * 0.8), z + 0.03 * math.sin(x * 4.0)))
-    seat_obj = create_mesh_obj("SeatRock", bm)
+    seat_mat = make_mat("SeatRockSlate", (1.0, 1.0, 1.0), roughness=0.88, use_vcol=True)
+    seat_obj = create_mesh_obj("SeatRock", bm, seat_mat)
+
+    def contact_darkening(z):
+        return 0.06 * min(1.0, max(0.0, (-z - 0.55) / 0.45))
+
     paint_vcol(seat_obj, lambda co, n: (
-        0.78 + 0.14 * max(0.0, n.z),
-        0.77 + 0.13 * max(0.0, n.z),
-        0.70 + 0.08 * max(0.0, n.z),
+        0.78 + 0.14 * max(0.0, n.z) - contact_darkening(co.z),
+        0.77 + 0.13 * max(0.0, n.z) - contact_darkening(co.z),
+        0.70 + 0.08 * max(0.0, n.z) - contact_darkening(co.z),
     ))
-    export_glb([seat_obj], "seat_rock.glb", "NONE")
+    export_glb([seat_obj], "seat_rock.glb", "EXPORT")
 
 
 if __name__ == "__main__":

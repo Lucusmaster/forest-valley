@@ -8,7 +8,7 @@ export function campStump(root, material, tracked, width, height) {
   const wood = matte(0xc3996b, { vertexColors: true });
   const rings = matte(0x8b6544, { roughness: .91 });
   const profile = [[0,0],[.75,0],[.95,.055],[1,.14],[.95,.24],[.85,.60],
-    [.92,.84],[.9,.93],[.83,1],[0,1]];
+    [.92,.84],[.9,.93],[.884,.963],[.859,.99],[.83,1],[0,1]];
   const base = turned(profile, 32);
   const p = base.attributes.position;
   for (let i = 0; i < p.count; i++) {
@@ -18,7 +18,18 @@ export function campStump(root, material, tracked, width, height) {
   }
   base.computeVertexNormals();
   part(root, base, bark, 0,0,0,width,height,width*.91);
-  const top = sculpture(turned([[0,0],[.83,0],[.86,.01],[.82,.023],[0,.026]]));
+  const top = turned([[0,0],[.83,0],[.86,.01],[.82,.023],[.74,.025],[.63,.026],[0,.026]], 64);
+  const face = top.attributes.position;
+  for (let i = 0; i < face.count; i++) {
+    const x = face.getX(i), z = face.getZ(i), y = face.getY(i);
+    if (y < .023) continue;
+    const angle = Math.atan2(z, x);
+    const crack = Math.pow(Math.max(0, Math.cos(angle * 11 + .7 * Math.sin(angle * 3))), 14);
+    const rim = T.MathUtils.smoothstep(Math.hypot(x, z), .63, .82);
+    face.setY(i, y - crack * rim * .0035);
+  }
+  top.computeVertexNormals();
+  sculpture(top);
   part(root, top, wood, 0,height-.016,0,width,1,width*.91);
   for (let i=1;i<=7;i++) {
     const radius = width * (.09+i*.091), line = [];
@@ -116,11 +127,26 @@ export function forageModels(tracked) {
 }
 
 export function addCampfire(fire, tracked, orb, wood, bark, lightPool) {
+  const logBark = bark.clone();
+  logBark.onBeforeCompile = bark.onBeforeCompile;
+  logBark.customProgramCacheKey = bark.customProgramCacheKey;
+  logBark.vertexColors = true;
+  logBark.emissive.setHex(0x3a1204);
+  logBark.emissiveIntensity = .45;
+  tracked.add(logBark);
   const charcoal = matte(0x463637);
   const coal = matte(0x3e3131,{emissive:0xff4819,emissiveIntensity:0});
   for (let i=0;i<5;i++) {
     const a=i*2.4, x=Math.cos(a)*.43, z=Math.sin(a)*.43, y=.12+i*.027;
-    stroke(fire,bark,[[-x,y,-z],[-x*.1,y+.033,-z*.18],[x,y+.07,z]],.060+i%2*.009,10,9);
+    const log = stroke(fire,logBark,[[-x,y,-z],[-x*.1,y+.033,-z*.18],[x,y+.07,z]],.060+i%2*.009,10,9);
+    const pos = log.geometry.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    for (let vertex = 0; vertex < pos.count; vertex++) {
+      const distance = Math.hypot(pos.getX(vertex), pos.getZ(vertex));
+      const unburnt = T.MathUtils.smoothstep(distance, .10, .28);
+      colors.set([.055 + .945 * unburnt, .035 + .965 * unburnt, .028 + .972 * unburnt], vertex * 3);
+    }
+    log.geometry.setAttribute("color", new T.BufferAttribute(colors, 3));
     const tip=part(fire,orb,wood,x,y+.07,z,.018,.056,.056);
     tip.rotation.y=-a;
     part(fire,orb,charcoal,-x*.35,y+.046,-z*.35,.082,.067,.078);

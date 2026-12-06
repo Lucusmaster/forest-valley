@@ -412,8 +412,8 @@ export function addGardenCorridor(scene, surfaces, materials, colliders, registe
     slate: matte("#485a5e", { vertexColors: true }),
     tile: matte("#5a717a", {
       roughness: .70,
-      envMapIntensity: .38,
-      ...(surfaces?.archTextures?.tile ? { map: surfaces.archTextures.tile, bumpMap: surfaces.archTextures.tile, bumpScale: .024 } : {}),
+      envMapIntensity: 1.05,
+      ...(surfaces?.archPbr?.tile ?? (surfaces?.archTextures?.tile ? { map: surfaces.archTextures.tile, bumpMap: surfaces.archTextures.tile, bumpScale: .024 } : {})),
     }),
     moss: matte("#596449", { vertexColors: true }),
     ground: matte("#ffffff", { vertexColors: true }),

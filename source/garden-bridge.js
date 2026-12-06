@@ -128,14 +128,14 @@ function canopyFace(corner, x, y, z) {
 export function buildGardenBridge(scene, surfaces, materials, colliders, registerLamp, tracked) {
   const { wood = surfaces.woodMaterial, post = surfaces.barkMaterial, metal, amberGlass } = materials;
   const arch = surfaces?.archTextures || {};
-  const woodTex = arch.wood ? { map: arch.wood, bumpMap: arch.wood, bumpScale: .02 } : {};
-  const tileTex = arch.tile ? { map: arch.tile, bumpMap: arch.tile, bumpScale: .024 } : {};
-  const stoneTex = arch.plaster ? { bumpMap: arch.plaster, bumpScale: .022 } : {};
+  const woodTex = surfaces?.archPbr?.wood ?? (arch.wood ? { map: arch.wood, bumpMap: arch.wood, bumpScale: .02 } : {});
+  const tileTex = surfaces?.archPbr?.tile ?? (arch.tile ? { map: arch.tile, bumpMap: arch.tile, bumpScale: .024 } : {});
+  const stoneTex = surfaces?.archPbr?.plaster ?? (arch.plaster ? { bumpMap: arch.plaster, bumpScale: .022 } : {});
   const stone = new T.MeshStandardMaterial({ ...stoneTex, vertexColors: true, roughness: .91, envMapIntensity: .28 });
   const walnut = new T.MeshStandardMaterial({ ...woodTex, color: "#784d3b", roughness: .70, envMapIntensity: .36 });
   const lacquer = new T.MeshStandardMaterial({ ...woodTex, color: "#52322b", roughness: .60, envMapIntensity: .38 });
   const gold = new T.MeshStandardMaterial({ color: "#bb8950", metalness: .54, roughness: .46, envMapIntensity: .65 });
-  const tile = new T.MeshStandardMaterial({ ...tileTex, color: "#4a6164", metalness: .02, roughness: .68, side: T.DoubleSide, envMapIntensity: .40 });
+  const tile = new T.MeshStandardMaterial({ ...tileTex, color: "#4a6164", metalness: .02, roughness: .68, side: T.DoubleSide, envMapIntensity: 1.05 });
   const bridgeParts = new Map();
   const rounded = new RoundedBoxGeometry(1, 1, 1, 2, .065);
   const millwork = new RoundedBoxGeometry(1, 1, 1, 1, .065);

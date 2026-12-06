@@ -561,20 +561,20 @@ export function addSouthValley(scene, { tracked, surfaces, amberGlass, mobile, a
   const keep = resource => (tracked.add(resource), resource);
   const surface = (color, roughness, options) => keep(new T.MeshStandardMaterial({ color, roughness, ...options }));
   const arch = surfaces?.archTextures || {};
-  const woodTex = arch.wood ? { map: arch.wood, bumpMap: arch.wood, bumpScale: .02 } : {};
-  const tileTex = arch.tile ? { map: arch.tile, bumpMap: arch.tile, bumpScale: .024 } : {};
-  const stoneTex = arch.plaster ? { bumpMap: arch.plaster, bumpScale: .022 } : {};
+  const woodTex = surfaces?.archPbr?.wood ?? (arch.wood ? { map: arch.wood, bumpMap: arch.wood, bumpScale: .02 } : {});
+  const tileTex = surfaces?.archPbr?.tile ?? (arch.tile ? { map: arch.tile, bumpMap: arch.tile, bumpScale: .024 } : {});
+  const stoneTex = surfaces?.archPbr?.plaster ?? (arch.plaster ? { bumpMap: arch.plaster, bumpScale: .022 } : {});
   const materials = {
     baseStone: surface("#4b575a", .90, { ...stoneTex, envMapIntensity: .28 }),
     stone: surface("#717f83", .86, { ...stoneTex, envMapIntensity: .30 }),
     lacquer: surface("#7f3f33", .62, { ...woodTex, metalness: 0, envMapIntensity: .38 }),
     soffit: surface("#59372d", .76, { ...woodTex, side: T.DoubleSide, envMapIntensity: .30 }),
     trim: surface("#4c2d29", .68, { ...woodTex, envMapIntensity: .34 }),
-    tile: surface("#ffffff", .66, { ...tileTex, vertexColors: true, metalness: .02, envMapIntensity: .42 }),
-    ridge: surface("#3b4b53", .68, { ...tileTex, envMapIntensity: .38 }),
+    tile: surface("#ffffff", .66, { ...tileTex, vertexColors: true, metalness: .02, envMapIntensity: 1.05 }),
+    ridge: surface("#3b4b53", .68, { ...tileTex, envMapIntensity: 1.05 }),
     gold: surface("#b58a4e", .46, { metalness: .48, envMapIntensity: .65 }),
     jade: surface("#7da896", .44, { envMapIntensity: .48 }),
-    pagodaEaves: surface("#4d5c65", .84, { ...tileTex, side: T.DoubleSide, envMapIntensity: .32 }),
+    pagodaEaves: surface("#4d5c65", .84, { ...tileTex, side: T.DoubleSide, envMapIntensity: 1.05 }),
     recessStone: surface("#313a3a", .95, { ...stoneTex, envMapIntensity: .22 }),
     mossStone: surface("#52634a", .97, { envMapIntensity: .22 }),
     cane: surface("#447548", .72, { envMapIntensity: .34 }),

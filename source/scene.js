@@ -372,7 +372,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
       ground: landscapeHeight, nearPath, bankDistance, riverHalfWidth, spawn, seat, riverX, rng,
       chime: trailMoments.chime, landBounds,
     },
-    { atlas, barkMaterial: surfaces.barkMaterial, tracked, colliders, mobile, atmosphereUniforms: atmosphere.uniforms, frost:surfaces.frost, realmClearance },
+    { atlas, barkMaterial: surfaces.barkMaterial, tracked, colliders, mobile, useMsaa: grade.getTargetStats().msaa >= 2, atmosphereUniforms: atmosphere.uniforms, frost:surfaces.frost, realmClearance },
   );
   const batches = new Map();
   function batch(key, geo, mat) {
@@ -1566,6 +1566,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
       sunShafts.setEnabled(false);
     }
     resizeResolution(resolution.pixelRatio(targetDpr));
+    vegetation.setMsaa(grade.getTargetStats().msaa >= 2);
     renderer.shadowMap.needsUpdate = sun.castShadow;
   }
 

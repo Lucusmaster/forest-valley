@@ -1,6 +1,39 @@
 import * as T from "three";
 
-export const matte = (color, extra) => new T.MeshStandardMaterial({ color, roughness: .81, ...extra });
+export function matte(color, { rimStrength = 0, rimColor = 0xfff3df, ...extra } = {}) {
+  const material = new T.MeshStandardMaterial({ color, roughness: .81, ...extra });
+  if (rimStrength > 0) {
+    const tint = new T.Color(rimColor);
+    material.onBeforeCompile = shader => {
+      shader.uniforms.sculptRimColor = { value: tint };
+      shader.uniforms.sculptRimStrength = { value: rimStrength };
+      shader.fragmentShader = "uniform vec3 sculptRimColor;\nuniform float sculptRimStrength;\n"
+        + shader.fragmentShader.replace("#include <opaque_fragment>", `
+        float sculptFacing = abs(dot(normal, normalize(vViewPosition)));
+        float sculptRim = pow(1.0 - clamp(sculptFacing, 0.0, 1.0), 3.0);
+        outgoingLight += sculptRimColor * sculptRimStrength * sculptRim;
+        #include <opaque_fragment>`);
+    };
+    material.customProgramCacheKey = () => "sculpt-rim";
+  }
+  return material;
+}
+
+export function applyContactGradient(geo, axis, minVal, maxVal, darkFactor = 0.82) {
+  const position = geo.attributes.position;
+  const existing = geo.attributes.color;
+  const color = existing ?? new T.Float32BufferAttribute(new Float32Array(position.count * 3), 3);
+  const component = { x: 0, y: 1, z: 2 }[axis];
+  for (let i = 0; i < position.count; i++) {
+    const value = position.getComponent(i, component);
+    const blend = T.MathUtils.clamp((value - minVal) / (maxVal - minVal), 0, 1);
+    const shade = T.MathUtils.lerp(darkFactor, 1, blend);
+    color.setXYZ(i, shade * (existing?.getX(i) ?? 1), shade * (existing?.getY(i) ?? 1), shade * (existing?.getZ(i) ?? 1));
+  }
+  geo.setAttribute("color", color);
+  color.needsUpdate = true;
+  return geo;
+}
 
 export function sculpture(geometry, shade = .16) {
   const position = geometry.attributes.position;
