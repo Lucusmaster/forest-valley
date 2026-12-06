@@ -1092,6 +1092,14 @@ export class ValleyGame {
           const realm = this.scene.secretRealm;
           const point = this.playerRealmPosition();
           const result = realm.interact(point);
+          if (result?.type === "echo-strike") {
+            this.audio.playNote(result.midi, "handpan");
+            if (result.result?.status === "echo-primed" && this.audio.ctx) {
+              this.audio.playNoteAt(result.midi, "handpan", this.audio.ctx.currentTime + 1.2, { gainScale: .35 });
+            } else if (result.result?.status === "chord-unlocked") {
+              this.audio.playNote(74, "handpan");
+            }
+          }
           if (result && realm.isActive() && (point.x !== this.x || point.y !== this.feetY || point.z !== this.z)) this.placeRealmPlayer(point);
           return !!result;
         } };

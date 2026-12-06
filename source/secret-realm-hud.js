@@ -133,11 +133,29 @@ export function createSecretRealmHud(mountParent = null) {
       const done = Number(s.eastTide) + Number(s.westMist) + Number(s.northEcho);
       const badge = (ok, label) => `<span style="color:${ok ? "#6ee7b7" : "#94a3b8"}">${ok ? "●" : "○"} ${label}</span>`;
       const coreTag = carryingCore ? `<span style="color:#fcd34d">· 手持湖底光核</span>` : "";
+      const nextObjective = !s.eastTide
+        ? (carryingCore
+          ? "当前目标：将湖底光核送至东侧高台祭坛（可切高水位或乘东区气旋）"
+          : state.waterLevel !== 0
+            ? "当前目标：按 [E] 切至「低水位」露出东侧湖底光核（避开东区暗流）"
+            : "当前目标：前往东侧湖底拾取金色光核，暗涌来袭时躲入暖色石拱")
+        : !s.westMist
+          ? "当前目标：前往西侧平台按 [E] 旋转古石镜，将青色光束引向中央星塔"
+          : !s.northEcho
+            ? "当前目标：走入北侧发光回声石环，按 [E] 敲第一音，1.2 秒后再按 [E] 共鸣解封"
+            : !state.climaxCompleted
+              ? "当前目标：三道封印已解！观察中央星塔开启天窗并升起螺旋石阶"
+              : "当前目标：沿螺旋石阶或中庭气旋登顶触碰沉星核心（也可探索星图密室）";
+      topBar.style.flexDirection = "column";
+      topBar.style.gap = "4px";
       topBar.innerHTML = [
+        `<div style="display:flex;align-items:center;gap:14px">`,
         `<strong style="color:#7ef2ff">沉星镜渊</strong>`,
         `<span>封印 ${done}/3：${badge(s.eastTide, "东·潮汐")} ${badge(s.westMist, "西·光镜")} ${badge(s.northEcho, "北·回声")}</span>`,
         `<span style="color:#fde68a">水位：${WATER_LABELS[state.waterLevel] ?? "中水位"}</span>`,
         coreTag,
+        `</div>`,
+        `<div style="font-size:12px;color:#cdeefb;opacity:0.95">${nextObjective}</div>`,
       ].join("");
 
       if (promptText) {

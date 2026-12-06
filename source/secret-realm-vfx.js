@@ -381,18 +381,24 @@ export function createTidalSurgeEnsemble() {
   return {
     waveGroup: group,
     floorRushMesh,
-    update(clock, phase, warning01, waveProgress) {
+    update(clock, phase, warning01, waveProgress, waterY = -4.0) {
       waveMat.uniforms.uTime.value = clock;
       floorRushMat.uniforms.uTime.value = clock;
-      floorRushMat.uniforms.uIntensity.value = phase === "warning" ? warning01 : phase === "surge" ? 1.0 : 0.0;
-      floorRushMesh.visible = phase === "warning" || phase === "surge";
+      // Keep directional East-channel current streaks always visible on the water/floor surface
+      floorRushMesh.position.y = Math.max(-3.92, waterY + 0.08);
+      floorRushMat.uniforms.uIntensity.value = phase === "surge"
+        ? 1.15
+        : phase === "warning"
+          ? 0.55 + warning01 * 0.55
+          : 0.42;
+      floorRushMesh.visible = true;
       const isSurge = phase === "surge";
       group.visible = isSurge;
       if (isSurge) {
-        group.position.set(49 - waveProgress * 30, -4.0, 0);
+        group.position.set(49 - waveProgress * 30, Math.max(-4.0, waterY - 0.3), 0);
         const fade = Math.sin(waveProgress * Math.PI);
-        waveMat.uniforms.uOpacity.value = fade;
-        sprayMat.opacity = fade * 0.92;
+        waveMat.uniforms.uOpacity.value = Math.min(1, fade * 1.15);
+        sprayMat.opacity = fade * 0.95;
         sprayPoints.position.y = Math.sin(clock * 14) * 0.25;
       }
     },

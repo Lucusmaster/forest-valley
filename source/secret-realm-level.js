@@ -547,11 +547,16 @@ export function createSecretRealmSystem({
   }
 
   const echoPuzzle = new EchoChordPuzzle();
+  let echoPrimedUntil = 0;
   const focalRingPos = new T.Vector3(0, 1.4, -34);
   const focalVisual = new T.Mesh(new T.RingGeometry(2.4, 3.0, 32), glowCyanMat);
   focalVisual.rotation.x = -Math.PI / 2;
   focalVisual.position.copy(focalRingPos);
   realmGroup.add(focalVisual);
+  const focalMarker = createInteractionMarker(0x52ebff);
+  focalMarker.position.set(focalRingPos.x, focalRingPos.y + 1.8, focalRingPos.z);
+  realmGroup.add(focalMarker);
+  floatingMarkers.push(focalMarker);
 
   const surgeVfx = createTidalSurgeEnsemble();
   realmGroup.add(surgeVfx.waveGroup, surgeVfx.floorRushMesh);
@@ -587,8 +592,10 @@ export function createSecretRealmSystem({
     if (carryingEastCore && playerPos.distanceTo(eastAltarPos) <= 3.4) {
       return "[E] 放入光核，连通东侧潮汐水脉";
     }
-    if (!store.state.sealsUnlocked.northEcho && playerPos.distanceTo(focalRingPos) <= 3.4) {
-      return "站在声学环内：敲低音 D，等 1.2 秒回声响起时叠敲 A";
+    if (!store.state.sealsUnlocked.northEcho && playerPos.distanceTo(focalRingPos) <= 3.6) {
+      return Date.now() < echoPrimedUntil
+        ? "[E] 回声正在返回！按 [E] 叠敲第二音 A 解开北封印"
+        : "[E] 敲响回声石环（第一音 D），无需打开乐器";
     }
     if (store.state.starChamberOpened && !astrolabeSolved && playerPos.distanceTo(astrolabe.group.position) <= 3.8) {
       return "[E] 旋转星盘环，校准沉星密室星轨";
@@ -623,6 +630,13 @@ export function createSecretRealmSystem({
       }
       if (carryingEastCore && playerPos.distanceTo(eastAltarPos) <= 3.4) {
         return { label: "放入光核连通水脉", anchor: [eastAltarPos.x, eastAltarPos.y + 1.0, eastAltarPos.z] };
+      }
+      if (!store.state.sealsUnlocked.northEcho && playerPos.distanceTo(focalRingPos) <= 3.6) {
+        const primed = Date.now() < echoPrimedUntil;
+        return {
+          label: primed ? "叠敲回声共鸣（第二音 A）" : "敲响回声石环（第一音 D）",
+          anchor: [focalRingPos.x, focalRingPos.y + 1.4, focalRingPos.z],
+        };
       }
       if (!sunkenReverseSwitchHit && store.state.waterLevel === 0 && playerPos.distanceTo(sunkenSwitchPos) <= 2.8) {
         return { label: "触动湖底暗纹机关", anchor: [sunkenSwitchPos.x, sunkenSwitchPos.y + 0.8, sunkenSwitchPos.z] };
@@ -688,6 +702,17 @@ export function createSecretRealmSystem({
         store.unlockSeal("eastTide");
         notify("东侧潮汐水脉已连通！");
         return { type: "east-seal-unlock" };
+      }
+      if (!store.state.sealsUnlocked.northEcho && playerPos.distanceTo(focalRingPos) <= 3.6) {
+        const primed = Date.now() < echoPrimedUntil;
+        const midi = primed ? 69 : 62;
+        const res = this.onHandpanNote(midi, playerPos);
+        if (res?.status === "echo-primed") {
+          echoPrimedUntil = Date.now() + 2600;
+        } else if (res?.status === "chord-unlocked" || res?.status === "off-beat") {
+          echoPrimedUntil = 0;
+        }
+        return { type: "echo-strike", midi, result: res };
       }
       if (!sunkenReverseSwitchHit && store.state.waterLevel === 0 && playerPos.distanceTo(sunkenSwitchPos) <= 2.8) {
         sunkenReverseSwitchHit = true;
@@ -841,7 +866,7 @@ export function createSecretRealmSystem({
 
       const surge = store.tickSurge(dt);
       lakeMat.uniforms.uSurgeIntensity.value = surge.warning01;
-      surgeVfx.update(clock, surge.phase, surge.warning01, surge.waveProgress);
+      surgeVfx.update(clock, surge.phase, surge.warning01, surge.waveProgress, waterCtrl.currentY);
 
       const inSafeAlcove = respawnCtrl.isProtectedInAlcove(playerPos);
       if (surge.phase === "surge") {
