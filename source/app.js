@@ -21,6 +21,7 @@ import { popoverPicker, segmented } from "./ui-controls.js";
 import { focusDurations, focusPresets } from "./companion-focus.js";
 import { conchTracks, defaultFocusTrack, focusPlaylist, musicAssetsAvailable } from "./music-library.js";
 import { conchMelodies, conchMessageLimit, cleanConchNotes } from "./sound-conch.js";
+import { createCinemaFilterBar } from "./cinema-color-grading.js";
 const $ = (s) => document.querySelector(s),
   home = $("#home"),
   gameScreen = $("#game"),
@@ -428,7 +429,8 @@ function controls(d) {
     ["hand", "环境互动", d === "pc" ? keys("E") : "轻触动作按钮"],
     ["sunset", "切换天色", d === "pc" ? keys("T") : "点右上角天色"],
     ["music", "随身乐器", d === "pc" ? keys("V") : "点右上角乐器"],
-    ["camera", "静景留影", d === "pc" ? keys("P") : "点右上角相机"],
+    ["camera", "摄影滤镜", d === "pc" ? keys("F") : "点右上角相机"],
+    ["camera", "静景留影", d === "pc" ? keys("P") : "滤镜条右侧留影"],
     ["backpack", "打开背包", d === "pc" ? keys("B") : "点右上角背包"],
     ["map", "查看地图", d === "pc" ? keys("M") : "点左上角小地图"],
     ["pause", "暂停探索", d === "pc" ? keys("Esc") : "点右上角暂停"],
@@ -1462,6 +1464,7 @@ function enter() {
   }
 }
 function leave() {
+  cinemaFilterBar.hide();
   carryNote = "";
   hideModal();
   game?.dispose();
@@ -1492,11 +1495,30 @@ for (const type of ["keydown", "keyup"]) {
     event.stopImmediatePropagation();
   }, { capture: true, signal: lifetime.signal });
 }
-listen($("#pause"), "click", () => pause());
+const cinemaFilterBar = createCinemaFilterBar({
+  initialPresetId: "classic-jiangnan",
+  mountParent: gameScreen,
+  onSelectPreset: (id) => {
+    game?.setCinemaPreset(id);
+  },
+  onCapture: () => {
+    cinemaFilterBar.hide();
+    game?.capturePhoto();
+  },
+});
+function toggleCinemaFilterBar() {
+  if (!game?.running || game.cardPicker.active || game.companionFocus.session || game.instrument.active) return;
+  const bar = document.getElementById("cinema-filter-bar");
+  const opening = !bar || bar.style.display === "none";
+  if (opening && document.pointerLockElement) document.exitPointerLock?.();
+  cinemaFilterBar.toggle();
+}
+listen($("#pause"), "click", () => { cinemaFilterBar.hide(); pause(); });
 listen($("#mood-button"), "click", () => game?.cycleAtmosphere());
-listen($("#photo-button"), "click", () => game?.capturePhoto());
-listen($("#bag-button"), "click", backpack);
-listen(window, "keydown", e => { if (game?.running && !game.cardPicker.active && !game.companionFocus.session && !game.instrument.active && !e.target?.closest?.("input, textarea, [contenteditable]") && e.code === "KeyB" && !e.ctrlKey && !e.metaKey && !e.repeat) { e.preventDefault(); backpack(); } });
+listen($("#photo-button"), "click", () => toggleCinemaFilterBar());
+listen($("#bag-button"), "click", () => { cinemaFilterBar.hide(); backpack(); });
+listen(window, "keydown", e => { if (game?.running && !game.cardPicker.active && !game.companionFocus.session && !game.instrument.active && !e.target?.closest?.("input, textarea, [contenteditable]") && e.code === "KeyF" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) { e.preventDefault(); toggleCinemaFilterBar(); } });
+listen(window, "keydown", e => { if (game?.running && !game.cardPicker.active && !game.companionFocus.session && !game.instrument.active && !e.target?.closest?.("input, textarea, [contenteditable]") && e.code === "KeyB" && !e.ctrlKey && !e.metaKey && !e.repeat) { e.preventDefault(); cinemaFilterBar.hide(); backpack(); } });
 listen($("#game-map"), "click", () => map());
 listen($("#expand-map"), "click", () => map());
 listen($("#map-picture"), "click", () => map());

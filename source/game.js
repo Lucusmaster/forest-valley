@@ -3,6 +3,7 @@ import { seasonLabels, resolveSeason } from "./seasons.js";
 import { campPoints, campfireLit } from "./forage-camp.js";
 import { guideFirefly, questEvent, recordVisitMoment } from "./residents.js";
 import { FishingSession } from "./fishing.js";
+import { CINEMA_PRESETS } from "./cinema-color-presets.js";
 import { createScene } from "./scene.js";
 import { corridorZone } from "./garden-corridor.js";
 import { bindCardInspector } from "./card-inspector.js";
@@ -972,9 +973,16 @@ export class ValleyGame {
   };
   fitsStep = (x, z) => this.canStep(x,z) && this.fits(x,z);
   moveRealmStep(dx, dz) {
-    const floor = this.scene.secretRealm.sampleFloorY(this.x + dx, this.z + dz, this.feetY);
-    this.x += dx;
-    this.z += dz;
+    let nx = this.x + dx;
+    let nz = this.z + dz;
+    const constrained = this.scene.secretRealm.constrainPosition?.(nx, nz, this.feetY);
+    if (constrained) {
+      nx = constrained.x;
+      nz = constrained.z;
+    }
+    const floor = this.scene.secretRealm.sampleFloorY(nx, nz, this.feetY);
+    this.x = nx;
+    this.z = nz;
     if (this.grounded && (floor === null || this.feetY - floor > .65)) this.grounded = false;
     else if (this.grounded) this.feetY = floor;
   }
@@ -1776,6 +1784,19 @@ export class ValleyGame {
   setAutoCycle(enabled) {
     this.options.autoCycle = enabled;
     this.scene.setAutoCycle(enabled);
+  }
+  setCinemaPreset(id, opts) {
+    const ok = this.scene.setCinemaPreset(id, opts);
+    const preset = ok ? CINEMA_PRESETS[id] : null;
+    if (preset) {
+      this.wakeHud();
+      this.showDiscovery("摄影滤镜 · " + preset.name, preset.subtitle);
+      if (!this.running) this.renderPreview();
+    }
+    return ok;
+  }
+  getCinemaPreset() {
+    return this.scene.getCinemaPreset();
   }
   setQuality(mode) {
     this.options.quality = mode;

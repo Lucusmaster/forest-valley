@@ -65,3 +65,46 @@ test("Solo player can pick up lakebed core and climb or ride updrafts all the wa
   assert.equal(deliver?.type, "east-seal-unlock");
   assert.equal(realm.store.state.sealsUnlocked.eastTide, true);
 });
+
+test("Central Star Tower spiral stairs, shaft collider, top crown platform, and Star Core interaction work end-to-end", () => {
+  const scene = new Scene(), world = new Group(), player = new Vector3();
+  const realm = createSecretRealmSystem({ scene, mainWorldGroup: world });
+  realm.store.completeClimax();
+  realm.enter(player);
+  realm.update(0.016, 1.0, { playerPos: player, lanternOn: false });
+
+  // 1. Base plinth is solid (y=0.2) and all 16 spiral steps climb smoothly without falling through cracks
+  assert.equal(realm.sampleFloorY(0, -5.6, 0.5), 0.2);
+  let curY = 0.2;
+  for (let i = 0; i < 16; i++) {
+    const angle = (i / 16) * Math.PI * 2.2;
+    const x = Math.cos(angle) * 5.8;
+    const z = Math.sin(angle) * 5.8;
+    const nextY = realm.sampleFloorY(x, z, curY);
+    assert.ok(nextY !== null && nextY > 0.5 && nextY <= curY + 1.1, `Spiral step ${i} invalid floor: ${curY} -> ${nextY}`);
+    curY = nextY;
+  }
+  assert.ok(curY >= 15.8, `Expected top spiral step >= 15.8, got ${curY}`);
+
+  // 2. Tower shaft horizontal collider prevents clipping into hollow shaft mid-climb
+  const pushed = realm.constrainPosition(2.0, 0, 8.0);
+  assert.ok(Math.hypot(pushed.x, pushed.z) >= 4.64, `Expected radial push-out >= 4.65, got ${pushed.x}`);
+
+  // 3. Stepping inward from top spiral step onto central crown deck stays solidly on y=15.9 (never drops to -4.0)
+  const freeTop = realm.constrainPosition(0, 0, curY);
+  assert.equal(freeTop.x, 0);
+  assert.equal(freeTop.z, 0);
+  const deckEdgeY = realm.sampleFloorY(4.5, 0, curY);
+  const deckCenterY = realm.sampleFloorY(0, 0, deckEdgeY);
+  assert.ok(deckEdgeY >= 15.9 && deckEdgeY <= 16.1, `Expected seamless top transition >=15.9, got ${deckEdgeY}`);
+  assert.equal(deckCenterY, 15.9);
+
+  // 4. Star Core at world (0, 18.8, 0) is promptable, discoverable, and touchable from crown deck
+  player.set(1.5, 15.9, 0);
+  const prompt = realm.getContextualPrompt(player);
+  assert.ok(prompt.includes("触碰沉星核心"), `Expected Star Core prompt, got "${prompt}"`);
+  const interaction = realm.findInteraction(player);
+  assert.ok(interaction && interaction.anchor[1] > 18.0, "Expected world-space Star Core anchor above crown deck");
+  const res = realm.interact(player);
+  assert.equal(res?.type, "climax-return");
+});

@@ -214,6 +214,7 @@ export function createGenshinUberCompositeMaterial({
       uBloomStrength: { value: 0.28 },
       uCasStrength: { value: 0.05 }, // Soft sharpen per user preference (8b9cf54)
       uExposure: { value: 1.05 },
+      uLinearOutput: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -236,6 +237,7 @@ export function createGenshinUberCompositeMaterial({
       uniform float uBloomStrength;
       uniform float uCasStrength;
       uniform float uExposure;
+      uniform float uLinearOutput;
 
       varying vec2 vUv;
 
@@ -304,7 +306,11 @@ export function createGenshinUberCompositeMaterial({
         float linDepth = linearizeDepth(texture2D(tDepth, vUv).r);
         color = applyGenshinRainVeil(color, vUv, linDepth, uTime, uRainIntensity);
 
-        // 5. ACES Filmic Tonemapping + sRGB output
+        // 5. Linear HDR passthrough for Cinema AgX Grading OR ACES Filmic + sRGB output
+        if (uLinearOutput > 0.5) {
+          gl_FragColor = vec4(max(color * uExposure, vec3(0.0)), 1.0);
+          return;
+        }
         color = acesFilmic(color * uExposure);
         color = pow(color, vec3(1.0 / 2.2));
         gl_FragColor = vec4(color, 1.0);

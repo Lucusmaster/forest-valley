@@ -15,6 +15,7 @@ import {
 } from "three";
 import { createKawaseDownsampleMaterial, createKawaseUpsampleMaterial } from "./valley-bloom-kawase.js";
 import { createHalfResIgnGtaoMaterial, createGenshinUberCompositeMaterial } from "./genshin-post-pipeline.js";
+import { createCinemaGradingMaterial } from "./cinema-color-grading.js";
 
 function makeSolidTexture(r, g, b, a = 255) {
   const tex = new DataTexture(new Uint8Array([r, g, b, a]), 1, 1);
@@ -41,6 +42,7 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
 
   const glow = new WebGLRenderTarget(1, 1, { type, depthBuffer: false });
   const blurBuffer = new WebGLRenderTarget(1, 1, { type, depthBuffer: false });
+  const compositeFrame = new WebGLRenderTarget(1, 1, { type, depthBuffer: false });
   const whiteFallback = makeSolidTexture(255, 255, 255, 255);
   const blackFallback = makeSolidTexture(0, 0, 0, 255);
 
@@ -52,6 +54,7 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
   let lastWidth = 1;
   let lastHeight = 1;
   let elapsedTime = 0;
+  let lastRenderNow = 0;
 
   const kawaseDown = createKawaseDownsampleMaterial();
   kawaseDown.blending = NoBlending;
@@ -66,7 +69,14 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
     depthTexture,
   });
   composite.blending = NoBlending;
-  composite.uniforms.uCasStrength.value = mobile ? 0.04 : 0.05;
+  composite.uniforms.uCasStrength.value = 0.0;
+  composite.uniforms.uLinearOutput.value = 1.0;
+
+  const cinemaGrading = createCinemaGradingMaterial({
+    sceneTexture: compositeFrame.texture,
+    initialPresetId: "classic-jiangnan",
+  });
+  cinemaGrading.material.blending = NoBlending;
 
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
@@ -93,7 +103,9 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
     const fw = Math.max(1, Math.round(width * scale));
     const fh = Math.max(1, Math.round(height * scale));
     sceneFrame.setSize(fw, fh);
+    compositeFrame.setSize(fw, fh);
     composite.uniforms.uResolution.value.set(fw, fh);
+    cinemaGrading.material.uniforms.uResolution.value.set(fw, fh);
 
     if (gtaoFrame && gtaoPass) {
       const gw = Math.max(1, Math.round(fw * 0.5));
@@ -165,15 +177,26 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
           composite.uniforms.uBloomStrength.value = 0.0;
         }
 
-        elapsedTime += 0.016;
+        const now = typeof performance !== "undefined" ? performance.now() : 0;
+        const dt = lastRenderNow > 0 && now > lastRenderNow
+          ? Math.min(0.05, (now - lastRenderNow) / 1000)
+          : 0.016;
+        lastRenderNow = now;
+        elapsedTime += dt;
+        const clock = atmosphereUniforms?.uSkyTime?.value ?? elapsedTime;
         composite.uniforms.tScene.value = sceneFrame.texture;
         composite.uniforms.tDepth.value = sceneFrame.depthTexture || whiteFallback;
         composite.uniforms.uCameraNear.value = camera.near;
         composite.uniforms.uCameraFar.value = camera.far;
-        composite.uniforms.uTime.value = atmosphereUniforms?.uSkyTime?.value ?? elapsedTime;
+        composite.uniforms.uTime.value = clock;
         composite.uniforms.uRainIntensity.value = atmosphereUniforms?.uRainStrength?.value ?? 0.0;
         composite.uniforms.uExposure.value = Math.max(0.6, Math.min(1.6, renderer.toneMappingExposure || 1.05));
-        draw(composite, null);
+        draw(composite, compositeFrame);
+
+        cinemaGrading.material.uniforms.tDiffuse.value = compositeFrame.texture;
+        cinemaGrading.material.uniforms.uResolution.value.set(compositeFrame.width, compositeFrame.height);
+        cinemaGrading.update(dt, clock);
+        draw(cinemaGrading.material, null);
       } finally {
         renderer.autoClear = autoClear;
         renderer.info.autoReset = autoReset;
@@ -207,11 +230,21 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
         gtaoFrame?.dispose();
         glow.dispose();
         blurBuffer.dispose();
+        compositeFrame.dispose();
       } else applyResize();
     },
 
     setSharpen(amount) {
-      composite.uniforms.uCasStrength.value = Math.max(0, Math.min(0.45, amount));
+      // Keep digital CAS sharpening off or ultra-subtle (<= 0.02) so optical halation & AgX stay grain-free.
+      composite.uniforms.uCasStrength.value = Math.max(0, Math.min(0.02, amount));
+    },
+
+    setCinemaPreset(presetId, options) {
+      return cinemaGrading.setPreset(presetId, options);
+    },
+
+    getCinemaPreset() {
+      return cinemaGrading.getPresetId();
     },
 
     setSunScreen() {},
@@ -232,11 +265,13 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
       gtaoPass?.dispose();
       glow.dispose();
       blurBuffer.dispose();
+      compositeFrame.dispose();
       whiteFallback.dispose();
       blackFallback.dispose();
       kawaseDown.dispose();
       kawaseUp.dispose();
       composite.dispose();
+      cinemaGrading.material.dispose();
       geometry.dispose();
     },
   };

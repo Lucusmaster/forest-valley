@@ -370,13 +370,22 @@ export function createSecretRealmSystem({
   const spiralSteps = Array.from({ length: 16 }, (_, i) => {
     const angle = (i / 16) * Math.PI * 2.2;
     const step = new T.Mesh(new T.BoxGeometry(2.4, 0.35, 1.5), wetStoneMat);
-    const targetY = 1.2 + i * 1.05;
+    const targetY = 0.9 + i * 1.0;
     step.position.set(Math.cos(angle) * 5.8, store.state.climaxCompleted ? targetY : -6.0, Math.sin(angle) * 5.8);
     step.rotation.y = -angle;
     step.userData.targetY = targetY;
     heroTower.group.add(step);
     return step;
   });
+  // World-space center of the Star Core inside armillaryGroup (local starCoreMesh.position is 0,0,0).
+  const starCoreWorldPos = new T.Vector3(0, armillaryGroup.position.y, 0);
+  const TOWER_CROWN_Y = 15.9;
+  const TOWER_CROWN_RADIUS = 5.15;
+  const TOWER_SHAFT_COLLIDER_RADIUS = 4.65;
+  function isNearStarCore(playerPos) {
+    const horiz = Math.hypot(playerPos.x - starCoreWorldPos.x, playerPos.z - starCoreWorldPos.z);
+    return horiz <= 5.4 && playerPos.y >= 14.5 && playerPos.y <= 22.5;
+  }
 
   const skylightMat = createGodRayMaterial({ color: 0xfff1cf, intensity: 1.5 });
   const skylightRay = new T.Mesh(new T.CylinderGeometry(2.8, 9.5, 36, 24, 1, true), skylightMat);
@@ -798,8 +807,10 @@ export function createSecretRealmSystem({
     if (store.state.starChamberOpened && !astrolabeSolved && playerPos.distanceTo(astrolabe.group.position) <= 3.8) {
       return "[E] 旋转星盘环，校准沉星密室星轨";
     }
-    if (store.state.climaxCompleted && playerPos.distanceTo(starCoreMesh.position) <= 3.8) {
-      return "[E] 触碰沉星核心，乘流返回主世界瀑布顶";
+    if (isNearStarCore(playerPos)) {
+      return store.state.climaxCompleted
+        ? "[E] 触碰沉星核心，乘流返回主世界瀑布顶"
+        : "沉星核心尚未苏醒：先解开东、西、北三处封印";
     }
     return "";
   }
@@ -851,8 +862,8 @@ export function createSecretRealmSystem({
       if (store.state.starChamberOpened && !astrolabeSolved && playerPos.distanceTo(astrolabe.group.position) <= 3.8) {
         return { label: "旋转星盘校准星轨", anchor: [astrolabe.group.position.x, astrolabe.group.position.y + 1.2, astrolabe.group.position.z] };
       }
-      if (store.state.climaxCompleted && playerPos.distanceTo(starCoreMesh.position) <= 3.8) {
-        return { label: "触碰沉星核心返回瀑布顶", anchor: [starCoreMesh.position.x, starCoreMesh.position.y + 1.0, starCoreMesh.position.z] };
+      if (store.state.climaxCompleted && isNearStarCore(playerPos)) {
+        return { label: "触碰沉星核心返回瀑布顶", anchor: [starCoreWorldPos.x, starCoreWorldPos.y, starCoreWorldPos.z] };
       }
       if (Math.hypot(playerPos.x, playerPos.z - 35.5) <= 3.8 && playerPos.y <= 6.5) {
         return { label: "穿过水帘返回溪谷", anchor: [0, 3.8, 35.5] };
@@ -985,7 +996,7 @@ export function createSecretRealmSystem({
           return { type: "astrolabe", ring: idx, solved: astrolabeSolved, steps: [...astrolabeSteps] };
         }
       }
-      if (store.state.climaxCompleted && playerPos.distanceTo(starCoreMesh.position) <= 3.8) {
+      if (store.state.climaxCompleted && isNearStarCore(playerPos)) {
         this.exit(playerPos, true);
         return { type: "climax-return" };
       }
@@ -994,6 +1005,21 @@ export function createSecretRealmSystem({
         return { type: "exit-portal" };
       }
       return null;
+    },
+
+    constrainPosition(x, z, currentY = 0) {
+      if (!active) return { x, z };
+      // Prevent walking through the hollow central tower shaft while climbing the spiral stairs,
+      // while allowing free movement across the solid top crown deck (y >= 14.8).
+      if (currentY >= -3.0 && currentY < 14.8) {
+        const r = Math.hypot(x, z);
+        if (r < TOWER_SHAFT_COLLIDER_RADIUS) {
+          if (r < 0.001) return { x: TOWER_SHAFT_COLLIDER_RADIUS, z: 0 };
+          const scale = TOWER_SHAFT_COLLIDER_RADIUS / r;
+          return { x: x * scale, z: z * scale };
+        }
+      }
+      return { x, z };
     },
 
     sampleFloorY(x, z, currentY = Infinity) {
@@ -1021,8 +1047,13 @@ export function createSecretRealmSystem({
           consider(raft.position.y + 0.2);
         }
       }
+      // Central Star Temple: solid top crown deck (y = 15.9) & tiered base plinths (y = 0.2, -1.8)
+      const centerR = Math.hypot(x, z);
+      if (centerR <= TOWER_CROWN_RADIUS) consider(TOWER_CROWN_Y);
+      if (centerR <= 5.8) consider(0.2);
+      if (centerR <= 7.2) consider(-1.8);
       for (const step of spiralSteps) {
-        if (step.position.y > -2.0 && Math.hypot(x - step.position.x, z - step.position.z) <= 1.55) {
+        if (step.position.y > -2.0 && Math.hypot(x - step.position.x, z - step.position.z) <= 1.95) {
           consider(step.position.y + 0.18);
         }
       }
@@ -1236,6 +1267,11 @@ export function createSecretRealmSystem({
         backdropMat.uniforms.uClimax.value = 1.0;
         lakeMat.uniforms.uClimaxGlow.value = 1.0;
         dropletMat.uniforms.uIntensity.value = 1.0;
+        skylightRay.visible = true;
+        dropletMesh.visible = true;
+        for (const step of spiralSteps) {
+          step.position.y = step.userData.targetY;
+        }
       }
 
       const fade01 = respawnCtrl.update(dt, (target) => onTeleport?.(target));

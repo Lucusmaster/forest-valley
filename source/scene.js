@@ -1588,7 +1588,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
       grade.setFastPath(false);
       grade.setQualityScale(1.0);
       grade.setBloomEnabled(true);
-      grade.setSharpen(mobile ? 0.04 : 0.06);
+      grade.setSharpen(0);
       atmosphere.uniforms.uShaderDetail.value = 1.0;
       sun.castShadow = !deviceProfile.isSoftwareGL;
       shadowMoveStep = 12;
@@ -1604,7 +1604,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
         grade.setBloomEnabled(true);
       }
       grade.setQualityScale(0.80);
-      grade.setSharpen(0.03);
+      grade.setSharpen(0);
       atmosphere.uniforms.uShaderDetail.value = 0.72;
       sun.castShadow = !deviceProfile.isSoftwareGL;
       shadowMoveStep = 18;
@@ -2031,6 +2031,8 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     cycleAtmosphere: () => atmosphere.cycle(),
     getAtmosphere: () => atmosphere.getState(),
     setAutoCycle: (enabled) => atmosphere.setAutoCycle(enabled),
+    setCinemaPreset: (id, opts) => grade.setCinemaPreset(id, opts),
+    getCinemaPreset: () => grade.getCinemaPreset(),
     setQuality,
     getQuality: () => ({
       mode: qualityMode,
@@ -2058,6 +2060,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
       shaderDetail: atmosphere.uniforms.uShaderDetail.value,
       castShadow: sun.castShadow,
       atmosphere: atmosphere.getState().id,
+      cinemaPreset: grade.getCinemaPreset(),
       weather: weather.current,
       season,
       pixelRatio: renderer.getPixelRatio(),
