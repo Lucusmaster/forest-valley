@@ -101,7 +101,7 @@ export function createSecretRealmSystem({
   const v11Engine = new SecretRealmV11Engine();
   const v11World = buildSecretRealmV11World();
   const v11Hud = createSecretRealmV11Hud();
-  realmGroup.add(v11World.group);
+  realmGroup.add(v11World.root);
 
   let prevSceneFog = null;
   let srAtmosphereLights = null;
@@ -114,7 +114,7 @@ export function createSecretRealmSystem({
   };
   const luminousCrystalMat = createLuminousCrystalMaterial();
   const sporeField = createCavernSporeField({ count: 220, radius: 34, height: 18 });
-  realmGroup.add(sporeField.points);
+  realmGroup.add(sporeField.mesh);
 
   let active = false;
   let climaxTime = -1;

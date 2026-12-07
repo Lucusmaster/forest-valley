@@ -19,23 +19,27 @@ import sr_floating_ruin_platform from "./models/secret-realm/sr_floating_ruin_pl
 import sr_cavern_rib_arch from "./models/secret-realm/sr_cavern_rib_arch.glb";
 import sr_alcove_sanctuary from "./models/secret-realm/sr_alcove_sanctuary.glb";
 
-export const ASSET_URLS = {
-  realm_lotus_bridge,
-  realm_astrolabe,
-  realm_central_tower,
-  realm_light_mirror,
-  realm_sluice_stele,
-  realm_resonance_bell,
-  realm_ancient_brazier,
-  realm_crystal_cluster,
-  realm_spirit_raft,
-  realm_star_fish,
-  sr_carved_pillar,
-  sr_echo_bell_arch,
-  sr_tide_sluice_monolith,
-  sr_lotus_mirror_raft,
-  sr_quartz_crystal_cluster,
-  sr_floating_ruin_platform,
-  sr_cavern_rib_arch,
-  sr_alcove_sanctuary,
-};
+const resolveAsset = (url) => new URL(url, import.meta.url).href;
+
+export const ASSET_URLS = Object.fromEntries(
+  Object.entries({
+    realm_lotus_bridge,
+    realm_astrolabe,
+    realm_central_tower,
+    realm_light_mirror,
+    realm_sluice_stele,
+    realm_resonance_bell,
+    realm_ancient_brazier,
+    realm_crystal_cluster,
+    realm_spirit_raft,
+    realm_star_fish,
+    sr_carved_pillar,
+    sr_echo_bell_arch,
+    sr_tide_sluice_monolith,
+    sr_lotus_mirror_raft,
+    sr_quartz_crystal_cluster,
+    sr_floating_ruin_platform,
+    sr_cavern_rib_arch,
+    sr_alcove_sanctuary,
+  }).map(([k, v]) => [k, resolveAsset(v)])
+);
