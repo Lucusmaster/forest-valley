@@ -21,7 +21,7 @@ import { popoverPicker, segmented } from "./ui-controls.js";
 import { focusDurations, focusPresets } from "./companion-focus.js";
 import { conchTracks, defaultFocusTrack, focusPlaylist, musicAssetsAvailable } from "./music-library.js";
 import { conchMelodies, conchMessageLimit, cleanConchNotes } from "./sound-conch.js";
-import { createCinemaFilterBar } from "./cinema-color-grading.js";
+import { createCinemaFilterBar, DEFAULT_CINEMA_PRESET } from "./cinema-color-grading.js";
 const $ = (s) => document.querySelector(s),
   home = $("#home"),
   gameScreen = $("#game"),
@@ -1497,7 +1497,7 @@ for (const type of ["keydown", "keyup"]) {
 }
 const touchCinema = matchMedia("(pointer: coarse)").matches;
 const cinemaFilterBar = createCinemaFilterBar({
-  initialPresetId: touchCinema ? null : "classic-jiangnan",
+  initialPresetId: touchCinema ? null : DEFAULT_CINEMA_PRESET,
   showOriginal: touchCinema,
   mountParent: gameScreen,
   onSelectPreset: (id) => {

@@ -15,7 +15,7 @@ import {
 } from "three";
 import { createKawaseDownsampleMaterial, createKawaseUpsampleMaterial } from "./valley-bloom-kawase.js";
 import { createHalfResIgnGtaoMaterial, createGenshinUberCompositeMaterial } from "./genshin-post-pipeline.js";
-import { createCinemaGradingMaterial } from "./cinema-color-grading.js";
+import { createCinemaGradingMaterial, DEFAULT_CINEMA_PRESET } from "./cinema-color-grading.js";
 
 function makeSolidTexture(r, g, b, a = 255) {
   const tex = new DataTexture(new Uint8Array([r, g, b, a]), 1, 1);
@@ -76,7 +76,7 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
 
   const cinemaGrading = createCinemaGradingMaterial({
     sceneTexture: compositeFrame.texture,
-    initialPresetId: "classic-jiangnan",
+    initialPresetId: DEFAULT_CINEMA_PRESET,
   });
   cinemaGrading.material.blending = NoBlending;
 
@@ -265,7 +265,7 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
       if (presetId === null) {
         if (mobile && fastPath && cinemaActive) sceneFrame.dispose();
         cinemaActive = false;
-        return cinemaGrading.setPreset("classic-jiangnan", { instant: true });
+        return cinemaGrading.setPreset(DEFAULT_CINEMA_PRESET, { instant: true });
       }
       if (!cinemaGrading.setPreset(presetId, options)) return false;
       cinemaActive = true;
@@ -273,7 +273,7 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
     },
 
     getCinemaPreset() {
-      return cinemaGrading.getPresetId();
+      return mobile && fastPath && !cinemaActive ? null : cinemaGrading.getPresetId();
     },
 
     setSunScreen() {},

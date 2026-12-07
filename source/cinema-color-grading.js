@@ -17,15 +17,15 @@
  */
 
 import * as THREE from 'three';
-import { CINEMA_PRESETS, CINEMA_PRESET_LIST, lerpCinemaPreset } from './cinema-color-presets.js';
+import { CINEMA_PRESETS, CINEMA_PRESET_LIST, DEFAULT_CINEMA_PRESET, lerpCinemaPreset } from './cinema-color-presets.js';
 
-export { CINEMA_PRESETS, CINEMA_PRESET_LIST, lerpCinemaPreset };
+export { CINEMA_PRESETS, CINEMA_PRESET_LIST, DEFAULT_CINEMA_PRESET, lerpCinemaPreset };
 
 export function createCinemaGradingMaterial({
   sceneTexture = null,
-  initialPresetId = 'classic-jiangnan',
+  initialPresetId = DEFAULT_CINEMA_PRESET,
 } = {}) {
-  const p = CINEMA_PRESETS[initialPresetId] ?? CINEMA_PRESETS['classic-jiangnan'];
+  const p = CINEMA_PRESETS[initialPresetId] ?? CINEMA_PRESETS[DEFAULT_CINEMA_PRESET];
 
   const material = new THREE.ShaderMaterial({
     depthTest: false,
@@ -272,7 +272,7 @@ export function createCinemaGradingMaterial({
 /**
  * Compact In-Game & Photo-Mode Photography Filter Switcher Bar (toggle with [F] or Camera icon).
  */
-export function createCinemaFilterBar({ onSelectPreset, onCapture = null, initialPresetId = 'classic-jiangnan', showOriginal = false, mountParent = null } = {}) {
+export function createCinemaFilterBar({ onSelectPreset, onCapture = null, initialPresetId = DEFAULT_CINEMA_PRESET, showOriginal = false, mountParent = null } = {}) {
   if (typeof document === 'undefined') {
     return { show() {}, hide() {}, toggle() {}, setActive() {}, dispose() {} };
   }

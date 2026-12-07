@@ -1,4 +1,5 @@
-export const musicAssetsAvailable = Boolean(globalThis.__VALLEY_MUSIC_BASE__);
+const defaultMusicBase = "./assets/music/";
+export const musicAssetsAvailable = globalThis.__VALLEY_MUSIC_BASE__ !== false && globalThis.__VALLEY_MUSIC_BASE__ !== "";
 
 export const focusTracks = Object.freeze([
   { id: "focus-campfire", title: "柴火与半卷书", subtitle: "毛毡钢琴 · 木吉他", preset: "campfire", src: "./assets/music/focus-campfire.mp3" },
@@ -53,7 +54,10 @@ export class ValleyMusicPlayer {
     if (typeof Audio === "undefined") return null;
     const audio = new Audio();
     audio.preload = "none";
-    const base = new URL(globalThis.__VALLEY_MUSIC_BASE__.replace(/\/?$/, "/"), location.href);
+    const rawBase = typeof globalThis.__VALLEY_MUSIC_BASE__ === "string" && globalThis.__VALLEY_MUSIC_BASE__
+      ? globalThis.__VALLEY_MUSIC_BASE__
+      : defaultMusicBase;
+    const base = new URL(rawBase.replace(/\/?$/, "/"), location.href);
     audio.src = new URL(track.src.split("/").at(-1), base).href;
     audio.volume = 0;
     channel = { track, audio, current: 0, target: 0, loop: true };

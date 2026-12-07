@@ -53,6 +53,7 @@ test("touch exploration renders directly; every preset and the shutter share one
       assert.equal(grade.getTargetStats().fastPath, false);
     }
     assert.equal(grade.setCinemaPreset(null), true);
+    assert.equal(grade.getCinemaPreset(), null);
     grade.render();
     assert.deepEqual(renders.splice(0), [{ scene, target: null, size: null }]);
     grade.dispose();
@@ -61,6 +62,7 @@ test("touch exploration renders directly; every preset and the shutter share one
 
 test("desktop high retains its depth, AO, bloom, composite and cinema passes", () => {
   const { scene, renders, grade } = setup({ mobile: false, hdr: true });
+  assert.equal(grade.getCinemaPreset(), "fujifilm-velvia");
   grade.render();
   assert.equal(renders.length, 7);
   assert.equal(renders[0].scene, scene);

@@ -10,11 +10,13 @@
  * selective foliage HSL sculpting, and subtle optical halation.
  */
 
+export const DEFAULT_CINEMA_PRESET = 'fujifilm-velvia';
+
 export const CINEMA_PRESETS = {
   'classic-jiangnan': {
     id: 'classic-jiangnan',
     name: '江南青绿',
-    subtitle: '富士 Classic Chrome × 徽派园林（默认推荐）',
+    subtitle: '富士 Classic Chrome × 徽派园林',
     exposure: 0.94,        // Gently pulls down overexposed white plaster walls
     contrast: 1.12,        // Sculptural shadow depth under roof eaves & moon gate
     saturation: 0.96,      // Restrained editorial color (never garish digital)
@@ -59,7 +61,7 @@ export const CINEMA_PRESETS = {
   'fujifilm-velvia': {
     id: 'fujifilm-velvia',
     name: '富士翠谷',
-    subtitle: 'Fujifilm Velvia 50 · 反转片立体通透',
+    subtitle: 'Fujifilm Velvia 50 · 反转片立体通透（默认推荐）',
     exposure: 0.93,
     contrast: 1.20,
     saturation: 1.08,

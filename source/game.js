@@ -115,6 +115,8 @@ export class ValleyGame {
         navTarget: this.save.data.navTarget, acousticZone: this.acousticZone,
         focusMode: this.companionFocus.stats(), focusRenderedFrames: this.focusRenderedFrames ?? 0,
         conchPlaying: !!this.conchPlayback, music: this.music.stats() }),
+      getCinemaPreset: () => this.getCinemaPreset(),
+      setCinemaPreset: (id, options) => this.setCinemaPreset(id, options),
       completeFocusSession: () => this.completeFocusSession(),
       startFocus: (preset = "campfire", minutes = 25) => this.startFocus(preset, minutes),
       startRetreat: (preset = "lakeside") => this.startRetreat(preset),

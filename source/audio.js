@@ -93,21 +93,27 @@ export class WorldSound {
       const streamBus = c.createStereoPanner?.();
       streamBus?.connect(this.bridgeFilter);
       this.streamPan = streamBus?.pan;
-      this.stream = loop("lowpass", 780, 0.035, streamBus || this.bridgeFilter);
-      this.streamDetail = loop("bandpass", 2300, 0.012, streamBus || this.bridgeFilter);
+      this.stream = loop("lowpass", 640, 0.015, streamBus || this.bridgeFilter);
+      this.streamDetail = loop("bandpass", 2100, 0.005, streamBus || this.bridgeFilter);
       const fallsBus = c.createStereoPanner?.();
       fallsBus?.connect(this.environmentBus);
       this.fallsPan = fallsBus?.pan;
-      this.falls = loop("bandpass", 1350, 0, fallsBus);
-      this.fallsBody = loop("bandpass", 480, 0, fallsBus);
-      this.wind = loop("lowpass", 280, 0.065);
-      this.leaves = loop("bandpass", 1450, 0.012, this.forestFilter);
+      this.fallsFilter = c.createBiquadFilter();
+      this.fallsFilter.type = "lowpass";
+      this.fallsFilter.frequency.value = 1600;
+      this.fallsFilter.connect(fallsBus || this.environmentBus);
+      this.falls = loop("bandpass", 1180, 0, this.fallsFilter);
+      this.fallsBody = loop("lowpass", 360, 0, this.fallsFilter);
+      this.wind = loop("lowpass", 260, 0.032);
+      this.leaves = loop("bandpass", 1550, 0.014, this.forestFilter);
       this.crickets = loop("bandpass", 4100, 0, this.forestFilter);
       this.rain = loop("bandpass", 1800, 0, this.rainFilter);
       this.hearth = loop("lowpass", 185, 0);
       this.nextRoofDrop = c.currentTime;
       this.nextCrackle = c.currentTime + 1;
-      this.nextBird = c.currentTime + 6;
+      this.nextBird = c.currentTime + 2.5;
+      this.nextBabble = c.currentTime + 1.2;
+      this.nextLakeLap = c.currentTime + 2.8;
     }
     this.running = true;
     this.setAcousticZone(this.zone);
@@ -125,56 +131,132 @@ export class WorldSound {
   environment(distance, pan, exposure, listening, fallsDistance, fallsPan, mood = "dusk", weather = "sunny", lake = 0) {
     if (!this.ctx || !this.running) return;
     const t = this.ctx.currentTime;
-    const nearness = Math.exp(-distance / 10);
+    // Tighter spatial falloff so creek and waterfall stay localized instead of roaring across the whole valley.
+    const nearness = Math.max(0, (Math.exp(-distance / 6.5) - 0.04) / 0.96);
     const cave = this.zone === "cave", shelter = this.zone === "shelter";
-    this.rain.setTargetAtTime(weather === "rain" ? 0.115 : weather === "thunder" ? 0.063 : 0, t, 0.42);
+    const rainy = weather === "rain" || weather === "thunder";
+    this.rain.setTargetAtTime(weather === "rain" ? 0.098 : weather === "thunder" ? 0.058 : 0, t, 0.42);
     if (shelter && t >= this.nextRoofDrop) {
       this.noise(.085, 520 + Math.random() * 430, .036, "bandpass", Math.random() - .5, this.buffer, 0, this.rainFilter);
       this.nextRoofDrop = t + .19 + Math.random() * .54;
     }
     if (weather === "wind") exposure = Math.min(1.45, exposure + 0.48);
     const gust = 0.5 + 0.5 * Math.sin(t * 0.71 + Math.sin(t * 0.19));
-    const streamWeight = listening ? 1.45 : 1;
-    const forestWeight = listening ? 0.56 : 1;
-    this.stream.setTargetAtTime((0.009 + (0.245 - .13 * lake) * nearness) * streamWeight, t, 0.24);
-    this.streamDetail.setTargetAtTime((0.007 + (0.18 - .149 * lake) * nearness ** 1.7) * streamWeight, t, 0.24);
-    this.streamPan?.setTargetAtTime(pan * (0.32 + nearness * 0.38), t, 0.13);
-    const fallsNearness = Math.exp(-((fallsDistance / 25) ** 2));
-    this.falls.setTargetAtTime(0.19 * fallsNearness * forestWeight, t, 0.35);
-    this.fallsBody.setTargetAtTime(cave ? .19 * fallsNearness : 0, t, .28);
-    this.fallsPan?.setTargetAtTime(fallsPan * 0.62, t, 0.18);
-    this.wind.setTargetAtTime((0.057 + exposure * (0.048 + gust * 0.05)) * forestWeight, t, 0.38);
-    this.leaves.setTargetAtTime((0.01 + (0.046 + lake * .047 + exposure * 0.042) * gust) * forestWeight, t, 0.32);
-    const nightLevel = mood === "twilight" ? 0.010 + 0.006 * Math.max(0, Math.sin(t * 4.2)) : 0;
-    this.crickets?.setTargetAtTime(nightLevel * forestWeight, t, 0.35);
-    const birdCooldown = mood === "morning" ? 9 : mood === "twilight" ? 32 : 14;
-    if (!this.muted && !listening && t >= this.nextBird) {
-      this.bird((1 - exposure * 0.47) * (mood === "twilight" ? 0.55 : 1));
-      this.nextBird = t + birdCooldown + Math.random() * 13;
+    const streamWeight = listening ? 1.35 : 1;
+    const forestWeight = listening ? 0.62 : 1;
+    const lakeCalm = 1 - lake * 0.55;
+    this.stream.setTargetAtTime((0.095 * lakeCalm * nearness) * streamWeight, t, 0.24);
+    this.streamDetail.setTargetAtTime((0.068 * lakeCalm * nearness ** 1.8) * streamWeight, t, 0.24);
+    this.streamPan?.setTargetAtTime(pan * (0.35 + nearness * 0.42), t, 0.13);
+    // Waterfall fades smoothly to 0 beyond 28m and softens high frequencies with distance.
+    const fallsNorm = Math.max(0, 1 - fallsDistance / 28);
+    const fallsNearness = fallsNorm * fallsNorm * Math.sqrt(fallsNorm);
+    this.fallsFilter?.frequency.setTargetAtTime(520 + fallsNearness * 2100, t, 0.28);
+    this.falls.setTargetAtTime(0.115 * fallsNearness * forestWeight, t, 0.30);
+    this.fallsBody.setTargetAtTime((cave ? 0.155 : 0.075) * fallsNearness * forestWeight, t, 0.28);
+    this.fallsPan?.setTargetAtTime(fallsPan * 0.68, t, 0.18);
+    this.wind.setTargetAtTime((0.032 + exposure * (0.038 + gust * 0.036)) * forestWeight, t, 0.38);
+    this.leaves.setTargetAtTime((0.014 + (0.048 + lake * 0.055 + exposure * 0.036) * gust) * forestWeight, t, 0.32);
+    const cricketPulse = 0.55 + 0.45 * Math.max(0, Math.sin(t * 5.4) * Math.sin(t * 0.65));
+    const insectLevel = rainy || cave ? 0
+      : mood === "twilight" ? 0.019 * cricketPulse
+      : mood === "dusk" ? 0.011 * cricketPulse
+      : mood === "day" ? 0.005 * (0.6 + 0.4 * gust) : 0;
+    this.crickets?.setTargetAtTime(insectLevel * forestWeight, t, 0.35);
+    if (!this.muted && !cave && nearness > 0.32 && lake < 0.5 && t >= this.nextBabble) {
+      this.waterBabble(nearness * (1 - lake * 0.7), pan);
+      this.nextBabble = t + 0.45 + Math.random() * 1.15;
     }
+    if (!this.muted && !cave && lake > 0.28 && t >= this.nextLakeLap) {
+      this.noise(0.55 + Math.random() * 0.45, 340 + Math.random() * 190, 0.022 * lake, "bandpass", pan * 0.55, this.buffer, 0, this.bridgeFilter);
+      this.nextLakeLap = t + 2.2 + Math.random() * 3.1;
+    }
+    const birdCooldown = mood === "morning" ? 4.2 : mood === "day" ? 6.4 : mood === "dusk" ? 9.5 : 24;
+    if (!this.muted && !listening && !cave && !rainy && t >= this.nextBird) {
+      this.bird((1 - exposure * 0.38) * (mood === "twilight" ? 0.48 : mood === "morning" ? 1.15 : 1));
+      this.nextBird = t + birdCooldown + Math.random() * (mood === "twilight" ? 12 : 6.5);
+    }
+  }
+  waterBabble(intensity, pan = 0) {
+    const c = this.ctx;
+    const start = c.currentTime + 0.01;
+    const osc = c.createOscillator();
+    const gain = c.createGain();
+    const panner = c.createStereoPanner?.();
+    const base = 760 + Math.random() * 880;
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(base, start);
+    osc.frequency.exponentialRampToValueAtTime(base * (1.28 + Math.random() * 0.25), start + 0.065);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(0.012 * intensity, start + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.085);
+    if (panner) {
+      panner.pan.value = Math.max(-0.85, Math.min(0.85, pan + (Math.random() - 0.5) * 0.4));
+      osc.connect(gain).connect(panner).connect(this.bridgeFilter);
+    } else {
+      osc.connect(gain).connect(this.bridgeFilter);
+    }
+    osc.start(start);
+    osc.stop(start + 0.095);
+    this.sources.add(osc);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+      panner?.disconnect();
+      this.sources.delete(osc);
+    };
   }
   bird(level) {
     const c = this.ctx;
     const pan = c.createStereoPanner?.();
     if (pan) {
-      pan.pan.value = Math.random() * 1.5 - 0.75;
+      pan.pan.value = Math.random() * 1.6 - 0.8;
       pan.connect(this.forestFilter);
     }
-    const pitch = 1650 + Math.random() * 460;
-    const calls = 2 + Math.round(Math.random());
+    const species = Math.random();
+    if (species < 0.34) {
+      // Soft woodland dove / cuckoo two-note interval
+      const base = 680 + Math.random() * 140;
+      const notes = [base * 1.25, base];
+      notes.forEach((freq, i) => {
+        const start = c.currentTime + 0.02 + i * 0.34;
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, start);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.96, start + 0.22);
+        gain.gain.setValueAtTime(0, start);
+        gain.gain.linearRampToValueAtTime(level * 0.022, start + 0.04);
+        gain.gain.linearRampToValueAtTime(0, start + 0.24);
+        osc.connect(gain).connect(pan || this.forestFilter);
+        osc.start(start);
+        osc.stop(start + 0.26);
+        this.sources.add(osc);
+        osc.onended = () => {
+          osc.disconnect(); gain.disconnect();
+          if (i === notes.length - 1) pan?.disconnect();
+          this.sources.delete(osc);
+        };
+      });
+      return;
+    }
+    const highTrill = species > 0.7;
+    const pitch = (highTrill ? 2250 : 1580) + Math.random() * 520;
+    const calls = highTrill ? 3 + Math.round(Math.random() * 2) : 2 + Math.round(Math.random());
+    const step = highTrill ? 0.11 : 0.16;
     for (let i = 0; i < calls; i++) {
-      const start = c.currentTime + 0.02 + i * 0.16;
+      const start = c.currentTime + 0.02 + i * step;
       const oscillator = c.createOscillator();
       const gain = c.createGain();
-      oscillator.frequency.setValueAtTime(pitch - i * 73, start);
-      oscillator.frequency.exponentialRampToValueAtTime(pitch * 1.6, start + 0.046);
-      oscillator.frequency.exponentialRampToValueAtTime(pitch * 1.12, start + 0.112);
+      oscillator.frequency.setValueAtTime(pitch - i * (highTrill ? 45 : 73), start);
+      oscillator.frequency.exponentialRampToValueAtTime(pitch * (highTrill ? 1.38 : 1.58), start + 0.042);
+      oscillator.frequency.exponentialRampToValueAtTime(pitch * 1.12, start + (highTrill ? 0.085 : 0.112));
       gain.gain.setValueAtTime(0, start);
-      gain.gain.linearRampToValueAtTime(level * 0.018, start + 0.025);
-      gain.gain.linearRampToValueAtTime(0, start + 0.12);
+      gain.gain.linearRampToValueAtTime(level * (highTrill ? 0.026 : 0.032), start + 0.022);
+      gain.gain.linearRampToValueAtTime(0, start + (highTrill ? 0.095 : 0.125));
       oscillator.connect(gain).connect(pan || this.forestFilter);
       oscillator.start(start);
-      oscillator.stop(start + 0.13);
+      oscillator.stop(start + (highTrill ? 0.105 : 0.135));
       this.sources.add(oscillator);
       oscillator.onended = () => {
         oscillator.disconnect();
