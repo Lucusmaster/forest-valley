@@ -65,6 +65,7 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
   const composite = createGenshinUberCompositeMaterial({
     sceneColor: sceneFrame.texture,
     aoTexture: gtaoFrame ? gtaoFrame.texture : whiteFallback,
+    useAo: gtaoEnabled,
     bloomTexture: glow.texture,
     depthTexture,
   });
@@ -129,7 +130,7 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
   }
 
   return {
-    render() {
+    render(profile) {
       const previous = renderer.getRenderTarget();
       const autoClear = renderer.autoClear;
       const autoReset = renderer.info.autoReset;
@@ -137,25 +138,26 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
         if (autoReset) renderer.info.reset();
         renderer.info.autoReset = false;
         renderer.autoClear = true;
-        if (fastPath) {
-          renderer.setRenderTarget(null);
-          renderer.render(scene, camera);
-          return;
-        }
-        renderer.setRenderTarget(sceneFrame);
+        profile?.beginPass("main");
+        renderer.setRenderTarget(fastPath ? null : sceneFrame);
         renderer.render(scene, camera);
+        profile?.endPass();
+        if (fastPath) return;
 
         renderer.autoClear = false;
         if (gtaoEnabled && gtaoPass && gtaoFrame && sceneFrame.depthTexture) {
           gtaoPass.uniforms.tDepth.value = sceneFrame.depthTexture;
           gtaoPass.uniforms.uCameraNear.value = camera.near;
           gtaoPass.uniforms.uCameraFar.value = camera.far;
+          profile?.beginPass("gtao");
           draw(gtaoPass, gtaoFrame);
+          profile?.endPass();
           composite.uniforms.tAo.value = gtaoFrame.texture;
         } else {
           composite.uniforms.tAo.value = whiteFallback;
         }
 
+        profile?.beginPass("post");
         if (bloomEnabled) {
           kawaseDown.uniforms.tInput.value = sceneFrame.texture;
           kawaseDown.uniforms.uHalfPixel.value.copy(pixel);
@@ -198,6 +200,7 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
         cinemaGrading.update(dt, clock);
         draw(cinemaGrading.material, null);
       } finally {
+        profile?.endPass();
         renderer.autoClear = autoClear;
         renderer.info.autoReset = autoReset;
         renderer.setRenderTarget(previous);

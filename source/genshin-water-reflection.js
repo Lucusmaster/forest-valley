@@ -213,6 +213,9 @@ export class RealtimePlanarWaterRig {
       0.0, 0.0, 0.0, 1.0
     );
     this._clipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -waterLevel + clipBias);
+    this._viewPlane = new THREE.Plane();
+    this._normalMatrix = new THREE.Matrix3();
+    this._mirroredPose = { pos: {}, dir: {} };
     this._q = new THREE.Vector4();
     this._clipVec = new THREE.Vector4();
     this._lookTarget = new THREE.Vector3();
@@ -249,16 +252,18 @@ export class RealtimePlanarWaterRig {
   /**
    * Call EVERY frame right before rendering the main scene (0 lag, 0 edge artifacts).
    */
-  render(scene, mainCamera, waterMesh = null) {
+  render(scene, mainCamera, waterMesh = null, profile) {
     // Skip if camera is underwater (looking up from beneath water surface)
     if (mainCamera.position.y < this.waterLevel) return false;
 
+    profile?.beginPass("reflection");
     // 1. Compute exact mirrored virtual camera pose every frame (1:1 zero-lag sync!)
     mainCamera.getWorldDirection(this._lookTarget);
     const mirrored = computeMirroredCameraPose(
       mainCamera.position,
       this._lookTarget,
-      this.waterLevel
+      this.waterLevel,
+      this._mirroredPose
     );
 
     this.virtualCamera.fov = mainCamera.fov;
@@ -277,7 +282,8 @@ export class RealtimePlanarWaterRig {
 
     // 2. Apply oblique near-plane clipping so underwater geometry never pokes into reflection
     this._clipPlane.constant = -this.waterLevel + this.clipBias;
-    const viewPlane = this._clipPlane.clone().applyMatrix4(this.virtualCamera.matrixWorldInverse);
+    const view = this.virtualCamera.matrixWorldInverse;
+    const viewPlane = this._viewPlane.copy(this._clipPlane).applyMatrix4(view, this._normalMatrix.getNormalMatrix(view));
     this._clipVec.set(viewPlane.normal.x, viewPlane.normal.y, viewPlane.normal.z, viewPlane.constant);
     const proj = this.virtualCamera.projectionMatrix;
     this._q.x = (Math.sign(this._clipVec.x) + proj.elements[8]) / proj.elements[0];
@@ -302,17 +308,26 @@ export class RealtimePlanarWaterRig {
     const prevTarget = this.renderer.getRenderTarget();
     const prevShadowAuto = this.renderer.shadowMap.autoUpdate;
     const prevWaterVis = waterMesh ? waterMesh.visible : false;
+    const prevAutoReset = this.renderer.info.autoReset;
 
     if (waterMesh) waterMesh.visible = false;
     this.renderer.shadowMap.autoUpdate = false;
-    this.renderer.setRenderTarget(this.renderTarget);
-    this.renderer.clear();
-    this.renderer.render(scene, this.virtualCamera);
-
-    // Restore state cleanly
-    this.renderer.setRenderTarget(prevTarget);
-    this.renderer.shadowMap.autoUpdate = prevShadowAuto;
-    if (waterMesh) waterMesh.visible = prevWaterVis;
+    if (profile) this.renderer.info.autoReset = false;
+    try {
+      this.renderer.setRenderTarget(this.renderTarget);
+      // Three clears color backgrounds before drawing, including on the fast path.
+      if (!scene.isScene || !scene.background?.isColor ||
+          !this.renderer.autoClearColor || !this.renderer.autoClearDepth) {
+        this.renderer.clear();
+      }
+      this.renderer.render(scene, this.virtualCamera);
+    } finally {
+      this.renderer.setRenderTarget(prevTarget);
+      this.renderer.shadowMap.autoUpdate = prevShadowAuto;
+      this.renderer.info.autoReset = prevAutoReset;
+      if (waterMesh) waterMesh.visible = prevWaterVis;
+      profile?.endPass();
+    }
     return true;
   }
 

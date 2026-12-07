@@ -34,6 +34,17 @@ node server/valley-room/node-server.mjs
 
 本机测试可打开 [联机入口](http://127.0.0.1:4173/world/index.html?ws=ws%3A%2F%2F127.0.0.1%3A8787)。跨设备部署时，在房间服前配置 HTTPS 反向代理，再用 `?ws=wss://你的房间服域名` 接入。房间服务是临时会话中继，各客户端的单人进度仍保存在各自浏览器。
 
+### 渲染性能采样
+
+进入游戏并等场景加载完成后，可在浏览器开发者工具的控制台采样。对比两次采样时，固定画质档位、窗口尺寸、镜头、天气和场景。
+
+```js
+__VALLEY_DEBUG__.startPerformanceCapture({ frames: 180 })
+__VALLEY_DEBUG__.getPerformanceCapture()
+```
+
+`state` 显示为 `complete` 时结果已收齐。可用 `stopPerformanceCapture()` 提前结束。结果包含帧间隔、主线程耗时、提交次数、三角面数、Shader Program 数，以及按 Pass 记录的 CPU 和 GPU 耗时。间歇刷新的阴影可用 `gpuMeanPerSampledFrameMs` 比较摊到每帧的成本。浏览器未提供 GPU 计时扩展时，GPU 耗时为空，CPU 和提交统计仍可用。
+
 ## 媒体与许可
 
 开放版提供六张使用程序绘制卡面的风物卡。自然环境音和乐器音由 Web Audio 合成。原版配乐录音和开导卡插画由原项目单独管理。若要启用自有录音，将授权音轨放到 `source/public/music/`，采用 [music-library.js](source/music-library.js) 里的文件名，并在 `source/index.html` 加载主脚本前设置 `window.__VALLEY_MUSIC_BASE__ = "./assets/music"`，然后重新构建。

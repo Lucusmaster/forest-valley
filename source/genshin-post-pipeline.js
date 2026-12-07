@@ -197,8 +197,10 @@ export function createGenshinUberCompositeMaterial({
   aoTexture = null,
   bloomTexture = null,
   depthTexture = null,
+  useAo = true,
 } = {}) {
   return new THREE.ShaderMaterial({
+    defines: useAo ? {} : { VALLEY_NO_AO: 1 },
     depthTest: false,
     depthWrite: false,
     uniforms: {
@@ -296,15 +298,19 @@ export function createGenshinUberCompositeMaterial({
         }
 
         // 2. Bilateral 2x2 GTAO upsample (crisp contact shadows, zero half-res halo)
-        float ao = texture2D(tAo, vUv).r;
-        color *= mix(1.0, ao, 0.92);
+        #ifndef VALLEY_NO_AO
+          float ao = texture2D(tAo, vUv).r;
+          color *= mix(1.0, ao, 0.92);
+        #endif
 
         // 3. Add HDR Bloom
         color += texture2D(tBloom, vUv).rgb * uBloomStrength;
 
         // 4. Folded Zero-Overdraw Depth Rain Veil
-        float linDepth = linearizeDepth(texture2D(tDepth, vUv).r);
-        color = applyGenshinRainVeil(color, vUv, linDepth, uTime, uRainIntensity);
+        if (uRainIntensity > 0.0) {
+          float linDepth = linearizeDepth(texture2D(tDepth, vUv).r);
+          color = applyGenshinRainVeil(color, vUv, linDepth, uTime, uRainIntensity);
+        }
 
         // 5. Linear HDR passthrough for Cinema AgX Grading OR ACES Filmic + sRGB output
         if (uLinearOutput > 0.5) {

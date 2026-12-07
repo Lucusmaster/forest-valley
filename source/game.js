@@ -107,6 +107,9 @@ export class ValleyGame {
     this.focusTrackId = null;
     this.mountScene(options.atmosphere);
     window.__VALLEY_DEBUG__ = {
+      startPerformanceCapture: (options) => this.scene.performanceCapture.start(options),
+      getPerformanceCapture: () => this.scene.performanceCapture.snapshot(),
+      stopPerformanceCapture: () => this.scene.performanceCapture.stop(),
       getStats: () => ({ ...this.scene.getStats(), inEchoCave:this.inEchoCave, secretRealm:this.secretRealm?.id ?? null,
         startupTiming: { stage1Ms: this.stage1Ms ?? null, stage2Ms: this.scene.getStage2Ms() },
         navTarget: this.save.data.navTarget, acousticZone: this.acousticZone,
@@ -765,7 +768,7 @@ export class ValleyGame {
         this.moveStick(e);
         return;
       }
-      let p = this.touch.get(e.pointerId);
+      const p = this.touch.get(e.pointerId);
       if (!p || !this.running || document.pointerLockElement === canvas) return;
       this.wakeHud();
       this.look(
@@ -773,7 +776,8 @@ export class ValleyGame {
         e.clientY - p[1],
         e.pointerType === "mouse" ? 0.0035 : 0.004,
       );
-      this.touch.set(e.pointerId, [e.clientX, e.clientY]);
+      p[0] = e.clientX;
+      p[1] = e.clientY;
     });
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
       on(canvas, type, (e) => {
@@ -861,6 +865,7 @@ export class ValleyGame {
     on(canvas, "webglcontextlost", (e) => {
       e.preventDefault();
       this.contextLost = true;
+      this.scene.performanceCapture.dispose();
       cancelAnimationFrame(this.frame);
       this.frame = 0;
       if (this.running) this.onPause("图形环境已中断。请返回入口并重新进入。");
@@ -1197,9 +1202,15 @@ export class ValleyGame {
   updateMinimap() {
     const point = this.minimapPoint;
     if (!point) return;
-    this.minimapPlayer.hidden = this.inWaterfallRealm();
-    if (this.minimapPlayer.hidden) return;
+    const hidden = this.inWaterfallRealm();
+    if (this.minimapPlayer.hidden !== hidden) this.minimapPlayer.hidden = hidden;
+    if (hidden || (this.lastMinimapPoint === point && this.lastMinimapX === this.x &&
+        this.lastMinimapZ === this.z && this.lastMinimapYaw === this.yaw)) return;
     const [x, y] = point(this.x, this.z);
+    this.lastMinimapPoint = point;
+    this.lastMinimapX = this.x;
+    this.lastMinimapZ = this.z;
+    this.lastMinimapYaw = this.yaw;
     this.minimapPlayer.style.transform =
       `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) rotate(${-this.yaw}rad)`;
   }
@@ -1210,9 +1221,11 @@ export class ValleyGame {
     } else this.goalHud?.update();
     const entry = this.interaction();
     const action = entry?.id || "";
-    if (action !== this.act.dataset.action) this.act.classList.remove("act-pressed");
+    if (action !== this.act.dataset.action) {
+      this.act.classList.remove("act-pressed");
+      this.act.dataset.action = action;
+    }
     if (this.act.hidden !== !action) this.act.hidden = !action;
-    this.act.dataset.action = action;
     const label = entry?.label ?? "";
     if (this.actLabel.textContent !== label) {
       this.actLabel.textContent = label;
@@ -1840,6 +1853,16 @@ export class ValleyGame {
       ...photoMetadata(this.name.textContent || "山林小径", this.activeSeason, this.scene.getAtmosphere().id) });
   }
   tick = (now, draw = true) => {
+    const capture = this.scene.performanceCapture;
+    if (!capture.active || !draw) return this.updateFrame(now, draw);
+    capture.beginTick();
+    try {
+      return this.updateFrame(now, draw);
+    } finally {
+      capture.endTick();
+    }
+  };
+  updateFrame(now, draw) {
     if (this.disposed || this.contextLost || document.hidden) {
       this.frame = 0;
       return;
@@ -2083,7 +2106,7 @@ export class ValleyGame {
     this.updateHud(dt);
     if (this.time > this.hintUntil && this.hint.textContent) this.hint.textContent = "";
     this.frame = requestAnimationFrame(this.tick);
-  };
+  }
   resume(lock = true, onStart) {
     if (this.running) return;
     this.audioPaused = false;

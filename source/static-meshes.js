@@ -1,9 +1,28 @@
 import { InstancedMesh, Mesh, Matrix4 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
+export function queueInstanceBufferUpdate(attribute, start, end) {
+  const range = attribute.updateRanges[0];
+  if (range) {
+    const first = Math.min(start, range.start);
+    range.count = Math.max(end, range.start + range.count) - first;
+    range.start = first;
+  } else {
+    attribute.addUpdateRange(start, end - start);
+  }
+  attribute.needsUpdate = true;
+}
+
 export function freezeLocalTransform(object) {
   object.updateMatrix();
   object.matrixAutoUpdate = false;
+}
+
+// Call after mounting a fixed object whose ancestors will stay fixed.
+export function freezeWorldTransform(object) {
+  freezeLocalTransform(object);
+  object.updateWorldMatrix(true, false);
+  object.matrixWorldAutoUpdate = false;
 }
 
 // Callers select opaque, rigid parts sharing a parent and visibility state.

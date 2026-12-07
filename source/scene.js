@@ -1,4 +1,4 @@
-import { freezeLocalTransform, instanceLanterns, mergeRigidParts } from "./static-meshes.js";
+import { freezeLocalTransform, freezeWorldTransform, instanceLanterns, mergeRigidParts } from "./static-meshes.js";
 import { makeThumbnail } from "./codex.js";
 import { createHeldInstrument } from "./held-instrument.js";
 import { createCardInspector } from "./card-inspector.js";
@@ -51,6 +51,7 @@ import { addCreekMist, addSunShafts } from "./creek-mist.js";
 import { addWoodlandDetails } from "./woodland-details.js";
 import { addRavine } from "./ravine.js";
 import { createValleyGrade } from "./valley-grade.js";
+import { createRenderProfiler } from "./render-profiler.js";
 import { addWetland } from "./wetland.js";
 import { addEcology } from "./ecology.js";
 import { onModelsReady, preloadModels } from "./model-kit.js";
@@ -142,6 +143,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     antialias: false,
     powerPreference: "high-performance",
   });
+  const performanceCapture = createRenderProfiler(renderer);
   const deviceProfile = detectDeviceProfile(renderer, mobile);
   let qualityMode = options.quality || "auto";
   let autoTier = deviceProfile.initialTier;
@@ -361,8 +363,8 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   terrain.computeVertexNormals();
   const land = new T.Mesh(terrain, surfaces.groundMaterial);
   land.receiveShadow = true;
-  freezeLocalTransform(land);
   parent.add(land);
+  freezeWorldTransform(land);
   tracked.add(terrain);
   return land;
   }
@@ -831,8 +833,8 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     const mesh = new T.Mesh(merged, mat);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    freezeLocalTransform(mesh);
     scene.add(mesh);
+    freezeWorldTransform(mesh);
     geos.forEach((g) => g.dispose());
   }
   plankGeo.dispose();
@@ -850,8 +852,8 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     });
     inst.castShadow = key !== "pegs";
     inst.receiveShadow = true;
-    freezeLocalTransform(inst);
     scene.add(inst);
+    freezeWorldTransform(inst);
     batchMeshes.set(key, inst);
     if (group.entries.length >= 20) {
       frustumCompactors.push(new InstancedFrustumCompactor(inst, 2.8, 125));
@@ -961,8 +963,8 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     });
     stumps.castShadow = true;
     stumps.receiveShadow = true;
-    freezeLocalTransform(stumps);
     scene.add(stumps);
+    freezeWorldTransform(stumps);
     renderer.shadowMap.needsUpdate = true;
   });
   const calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -1733,28 +1735,36 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     impostor.visible = false;
     markForWaterReflection(impostor, false);
     scene.add(impostor);
+    freezeWorldTransform(impostor);
     tracked.add(impostor.geometry);
     tracked.add(impostor.material);
     chunkNodeMap.set(g.id, { userData: { impostorMesh: impostor }, visible: true, traverse() {} });
     openWorldStreamer.registerChunk(g.id, g.cx, g.cz);
   }
 
-  const shadowCenter = new T.Vector3(Infinity, 0, 0);
-  const shadowRight = new T.Vector3(), shadowUp = new T.Vector3();
-  const worldUp = new T.Vector3(0, 1, 0);
-  function followShadow(t) {
+  const maskedValleyRoots = [];
+  const shadowFrameState = { sunAngleRad: 0, focusX: 0, focusZ: 0 };
+  function followShadow() {
     if (!sun.castShadow) return;
     const sunDir = atmosphere.uniforms.uSunDirection.value;
-    const sunAngleRad = Math.atan2(sunDir.y, sunDir.x);
-    const shouldBake = shadowAmortizer.applyToRenderer(renderer, {
-      sunAngleRad,
-      focusX: camera.position.x,
-      focusZ: camera.position.z,
-    });
+    shadowFrameState.sunAngleRad = Math.atan2(sunDir.y, sunDir.x);
+    shadowFrameState.focusX = camera.position.x;
+    shadowFrameState.focusZ = camera.position.z;
+    const shouldBake = shadowAmortizer.applyToRenderer(renderer, shadowFrameState);
     if (shouldBake) tightShadow.update(camera.position, sunDir, renderer);
   }
 
   function render(t, dt, speed = 0, frameMs = dt * 1000) {
+    const profile = performanceCapture.beginFrame(frameMs, !mainWorldGroup.visible);
+    if (!profile) return renderFrame(t, dt, speed, frameMs);
+    try {
+      return renderFrame(t, dt, speed, frameMs, profile);
+    } finally {
+      profile.endFrame();
+    }
+  }
+
+  function renderFrame(t, dt, speed, frameMs, profile) {
     socialWorld?.update(t, dt, speed, captureInProgress);
     if (resolution.update(frameMs, qualityMode === "auto", targetDpr)) resizeResolution(resolution.pixelRatio(targetDpr));
     if (qualityMode === "auto" && frameMs > 0 && frameMs < 200) {
@@ -1865,36 +1875,61 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
       petalsStaticUploaded = true;
     }
     if (shadowFrames++ < 3) renderer.shadowMap.needsUpdate = true;
-    followShadow(t);
+    followShadow();
     cardInspector.update(dt, reducedMotion.matches);
     forageCamp.setLiftedCard(cardInspector.cardId());
     lightPool.update(camera.position, dt);
+    held.update(t, dt, reducedMotion.matches);
+
+    // All scene animation, including the camera-mounted foreground, is now settled.
+    // Share this frame's world matrices across reflection, main and foreground views.
+    const autoUpdate = scene.matrixWorldAutoUpdate;
+    if (autoUpdate) scene.updateMatrixWorld();
+    scene.matrixWorldAutoUpdate = false;
+    try {
+      renderViews(profile);
+    } finally {
+      scene.matrixWorldAutoUpdate = autoUpdate;
+    }
+  }
+
+  function renderViews(profile) {
     if (mainWorldGroup.visible) {
-      camera.updateMatrixWorld();
       for (const compactor of frustumCompactors) compactor.update(camera);
-      mirror?.update(scene, camera, water, t, atmosphere.uniforms.uRainStrength.value);
-      grade.render();
+      mirror?.update(scene, camera, water, profile);
+      grade.render(profile);
     } else {
       // Preserve parentage for streamed nodes while masking the valley render.
-      const valleyRoots = scene.children.filter(root => root.visible && root !== camera &&
-        root !== secretRealm.group && !root.isLight && !root.userData.realmTraveler);
-      for (const root of valleyRoots) root.visible = false;
-      try { grade.render(); }
-      finally { for (const root of valleyRoots) root.visible = true; }
+      const first = maskedValleyRoots.length;
+      for (const root of scene.children) {
+        if (root.visible && root !== camera && root !== secretRealm.group && !root.isLight && !root.userData.realmTraveler) {
+          maskedValleyRoots.push(root);
+          root.visible = false;
+        }
+      }
+      try { grade.render(profile); }
+      finally {
+        for (let i = first; i < maskedValleyRoots.length; i++) maskedValleyRoots[i].visible = true;
+        maskedValleyRoots.length = first;
+      }
     }
-    held.update(t, dt, reducedMotion.matches);
     if (held.visible() || cardInspector.visible() || socialWorld?.foreground()) {
       const autoClear = renderer.autoClear, background = scene.background, autoReset = renderer.info.autoReset;
       renderer.autoClear = false;
       renderer.info.autoReset = false;
       scene.background = null;
       camera.layers.set(6);
-      renderer.clearDepth();
-      renderer.render(scene, camera);
-      camera.layers.set(0);
-      scene.background = background;
-      renderer.info.autoReset = autoReset;
-      renderer.autoClear = autoClear;
+      profile?.beginPass("foreground");
+      try {
+        renderer.clearDepth();
+        renderer.render(scene, camera);
+      } finally {
+        profile?.endPass();
+        camera.layers.set(0);
+        scene.background = background;
+        renderer.info.autoReset = autoReset;
+        renderer.autoClear = autoClear;
+      }
     }
   }
   function resize() {
@@ -1924,6 +1959,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     valleyEnv.dispose();
     proceduralEnv.dispose();
     sun.shadow.dispose();
+    performanceCapture.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
     renderer.domElement.remove();
@@ -2006,6 +2042,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     rippleVisual: surfaces.ripple,
     clearProgressEffects,
     renderer,
+    performanceCapture,
     camera,
     render,
     resize,

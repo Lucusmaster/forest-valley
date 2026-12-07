@@ -9,6 +9,7 @@
  */
 
 import * as T from "three";
+import { queueInstanceBufferUpdate } from "./static-meshes.js";
 
 /**
  * 1. Per-Instance Frustum Compactor for Three.js InstancedMesh.
@@ -30,7 +31,9 @@ export class InstancedFrustumCompactor {
       ? new Float32Array(instancedMesh.instanceColor.array.subarray(0, this.totalCount * 3))
       : null;
 
+    this.slots = new Uint32Array(this.totalCount);
     for (let i = 0; i < this.totalCount; i++) {
+      this.slots[i] = i;
       const o = i * 16;
       this.centers[i * 3] = this.sourceMatrices[o + 12];
       this.centers[i * 3 + 1] = this.sourceMatrices[o + 13];
@@ -58,7 +61,7 @@ export class InstancedFrustumCompactor {
     const dst = this.mesh.instanceMatrix.array;
     const dstColor = this.sourceColors && this.mesh.instanceColor ? this.mesh.instanceColor.array : null;
     const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
-    let visible = 0;
+    let visible = 0, firstChanged = this.totalCount, lastChanged = -1;
 
     for (let i = 0; i < this.totalCount; i++) {
       const px = this.centers[i * 3];
@@ -70,23 +73,28 @@ export class InstancedFrustumCompactor {
       this._sphere.center.set(px, py, pz);
       if (!this._frustum.intersectsSphere(this._sphere)) continue;
 
-      const srcOff = i * 16;
-      const dstOff = visible * 16;
-      for (let k = 0; k < 16; k++) dst[dstOff + k] = this.sourceMatrices[srcOff + k];
-      if (dstColor) {
-        const cSrc = i * 3;
-        const cDst = visible * 3;
-        dstColor[cDst] = this.sourceColors[cSrc];
-        dstColor[cDst + 1] = this.sourceColors[cSrc + 1];
-        dstColor[cDst + 2] = this.sourceColors[cSrc + 2];
+      if (this.slots[visible] !== i) {
+        this.slots[visible] = i;
+        firstChanged = Math.min(firstChanged, visible);
+        lastChanged = visible;
+        const srcOff = i * 16;
+        const dstOff = visible * 16;
+        for (let k = 0; k < 16; k++) dst[dstOff + k] = this.sourceMatrices[srcOff + k];
+        if (dstColor) {
+          const cSrc = i * 3;
+          const cDst = visible * 3;
+          dstColor[cDst] = this.sourceColors[cSrc];
+          dstColor[cDst + 1] = this.sourceColors[cSrc + 1];
+          dstColor[cDst + 2] = this.sourceColors[cSrc + 2];
+        }
       }
       visible += 1;
     }
 
     this.mesh.count = visible;
-    if (visible > 0) {
-      this.mesh.instanceMatrix.needsUpdate = true;
-      if (dstColor) this.mesh.instanceColor.needsUpdate = true;
+    if (lastChanged >= 0) {
+      queueInstanceBufferUpdate(this.mesh.instanceMatrix, firstChanged * 16, (lastChanged + 1) * 16);
+      if (dstColor) queueInstanceBufferUpdate(this.mesh.instanceColor, firstChanged * 3, (lastChanged + 1) * 3);
     }
     return visible;
   }

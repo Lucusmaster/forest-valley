@@ -29,12 +29,12 @@ export function createCreekReflection(renderer, mobile) {
     resize(width, height) {
       rig.resize(width, height);
     },
-    update(scene, camera, water) {
+    update(scene, camera, water, profile) {
       if (!enabled) {
         ready.value = 0;
         return;
       }
-      const rendered = rig.render(scene, camera, water);
+      const rendered = rig.render(scene, camera, water, profile);
       ready.value = rendered ? 1 : 0;
     },
     dispose() {

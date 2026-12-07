@@ -1,6 +1,7 @@
 import { Vector3 } from "three";
 import { freezeLocalTransform } from "./static-meshes.js";
 import { applyGenshinFoliageTranslucency } from "./genshin-visual-enhancers.js";
+import { createMeadowDistanceCompactor } from "./meadow-distance-compactor.js";
 import { applyGenshinGpuFoliage } from "./genshin-gpu-foliage.js";
 import { markForWaterReflection } from "./genshin-water-reflection.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -51,11 +52,14 @@ export function addVegetation(
   const start = new T.Vector3();
   const direction = new T.Vector3();
   const batches = new Map(), detailMeshes = [], closeMeadowMeshes = [], midMeadowMeshes = [], farMeadowMeshes = [];
+  const meadowCompactors = new WeakMap();
   let qualityMul = 1.0;
   const detailDistance = mobile ? 28 : 38;
   const closeMeadowDistance = mobile ? 14 : 20;
   const midMeadowDistance = mobile ? 30 : 44;
   const farMeadowDistance = mobile ? 64 : 96;
+
+  const meadowFadeDistance = { close: closeMeadowDistance, mid: midMeadowDistance, far: farMeadowDistance };
 
   function batch(name, geometry, material, { shadow = false, depth = null, tile = 0, nearby = false, meadow = "" } = {}) {
     batches.set(name, { geometry, material, shadow, depth, tile, nearby, meadow, entries: [] });
@@ -1254,6 +1258,9 @@ export function addVegetation(
         if (data.material.transparent) mesh.renderOrder = 1;
         mesh.computeBoundingSphere();
         if (data.tile) mesh.boundingSphere.radius += .30;
+        if (data.meadow) {
+          meadowCompactors.set(mesh, createMeadowDistanceCompactor(mesh, meadowFadeDistance[data.meadow]));
+        }
         if (data.nearby) detailMeshes.push(mesh);
         if (data.meadow === "close") closeMeadowMeshes.push(mesh);
         if (data.meadow === "mid") midMeadowMeshes.push(mesh);
@@ -1309,6 +1316,18 @@ export function addVegetation(
     return added;
   }
 
+  function updateMeadowTiles(meshes, distance, x, z) {
+    for (const mesh of meshes) {
+      const { center, radius } = mesh.boundingSphere;
+      const dx = center.x - x, dz = center.z - z;
+      mesh.visible = dx * dx + dz * dz < (distance + radius) ** 2;
+      if (mesh.visible) {
+        meadowCompactors.get(mesh)(x, z);
+        mesh.visible = mesh.count > 0;
+      }
+    }
+  }
+
   const seasonalMaterials = [...new Set([needles, groveMaterial, hardwood, closeGrassMat,
     midGrassMat, farGrassMat, woodland, groundLeaf, grassPaint])];
   const seasonalBases = seasonalMaterials.map(material => material.color.clone());
@@ -1362,21 +1381,9 @@ export function addVegetation(
         const dx = center.x - cameraPosition.x, dz = center.z - cameraPosition.z;
         mesh.visible = dx * dx + dz * dz < (dDist + radius) ** 2;
       }
-      for (const mesh of closeMeadowMeshes) {
-        const { center, radius } = mesh.boundingSphere;
-        const dx = center.x - cameraPosition.x, dz = center.z - cameraPosition.z;
-        mesh.visible = dx * dx + dz * dz < (cDist + radius) ** 2;
-      }
-      for (const mesh of midMeadowMeshes) {
-        const { center, radius } = mesh.boundingSphere;
-        const dx = center.x - cameraPosition.x, dz = center.z - cameraPosition.z;
-        mesh.visible = dx * dx + dz * dz < (mDist + radius) ** 2;
-      }
-      for (const mesh of farMeadowMeshes) {
-        const { center, radius } = mesh.boundingSphere;
-        const dx = center.x - cameraPosition.x, dz = center.z - cameraPosition.z;
-        mesh.visible = dx * dx + dz * dz < (fDist + radius) ** 2;
-      }
+      updateMeadowTiles(closeMeadowMeshes, cDist, x, z);
+      updateMeadowTiles(midMeadowMeshes, mDist, x, z);
+      updateMeadowTiles(farMeadowMeshes, fDist, x, z);
     },
   };
 }

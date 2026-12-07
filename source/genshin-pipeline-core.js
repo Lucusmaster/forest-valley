@@ -10,19 +10,14 @@
  * 1. Exact World-Space Mirrored Camera Pose for 60Hz Zero-Lag Planar Water Reflection.
  * Mirrors camera position and forward direction across horizontal plane `y = waterLevel`.
  */
-export function computeMirroredCameraPose(camPos, camDir, waterLevel = 0.04) {
-  return {
-    pos: {
-      x: camPos.x,
-      y: 2 * waterLevel - camPos.y,
-      z: camPos.z,
-    },
-    dir: {
-      x: camDir.x,
-      y: -camDir.y,
-      z: camDir.z,
-    },
-  };
+export function computeMirroredCameraPose(camPos, camDir, waterLevel = 0.04, out = { pos: {}, dir: {} }) {
+  out.pos.x = camPos.x;
+  out.pos.y = 2 * waterLevel - camPos.y;
+  out.pos.z = camPos.z;
+  out.dir.x = camDir.x;
+  out.dir.y = -camDir.y;
+  out.dir.z = camDir.z;
+  return out;
 }
 
 /**
