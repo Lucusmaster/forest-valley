@@ -6,7 +6,7 @@ const SOFTWARE_GPU_RE = /swiftshader|llvmpipe|softpipe|software|basic render dri
 const LOW_END_GPU_RE = /mali-4\d\d|mali-t6|mali-t7|mali-t8|mali-g31|mali-g52|adreno\s*(3\d\d|4\d\d|50\d|51\d)|powervr|intel\(r\)\s*hd\s*graphics\s*(3000|4000|4400|4600|500|505|510|515|520|530|5500|600|605)|uhd\s*graphics\s*(600|605|610)/i;
 
 export function qualityDpr(tier, mobile, devicePixelRatio) {
-  const cap = (mobile ? [1.35, 1.15, 1.0] : [2, 1.45, 1])[tier];
+  const cap = (mobile ? [1.75, 1.35, 1.1] : [2, 1.45, 1])[tier];
   return Math.max(.85, Math.min(devicePixelRatio, cap));
 }
 

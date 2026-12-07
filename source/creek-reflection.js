@@ -7,9 +7,9 @@ import { RealtimePlanarWaterRig } from "./genshin-water-reflection.js";
 export function createCreekReflection(renderer, mobile) {
   const rig = new RealtimePlanarWaterRig(renderer, {
     waterLevel,
-    resolutionScale: mobile ? 0.25 : 0.5,
-    maxDimension: mobile ? 320 : 768,
-    reflectionFar: mobile ? 120 : 165,
+    resolutionScale: mobile ? 0.38 : 0.5,
+    maxDimension: mobile ? 480 : 768,
+    reflectionFar: mobile ? 140 : 165,
   });
   const ready = { value: 0 };
   let enabled = true;

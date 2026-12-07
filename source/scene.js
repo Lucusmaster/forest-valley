@@ -1588,10 +1588,10 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     }
     if (tier === 0) {
       grade.setFastPath(false);
-      grade.setQualityScale(mobile ? 0.85 : 1.0);
+      grade.setQualityScale(1.0);
       grade.setBloomEnabled(!mobile);
-      grade.setSharpen(0);
-      atmosphere.uniforms.uShaderDetail.value = mobile ? 0.72 : 1.0;
+      grade.setSharpen(mobile ? 0.02 : 0);
+      atmosphere.uniforms.uShaderDetail.value = mobile ? 0.85 : 1.0;
       sun.castShadow = !deviceProfile.isSoftwareGL;
       shadowMoveStep = mobile ? 18 : 12;
       motes.visible = true;
@@ -1770,9 +1770,8 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
 
   function renderFrame(t, dt, speed, frameMs, profile) {
     socialWorld?.update(t, dt, speed, captureInProgress);
-    const allowDrs = qualityMode === "auto" || mobile;
-    if (resolution.update(frameMs, allowDrs, targetDpr)) resizeResolution(resolution.pixelRatio(targetDpr));
-    if (allowDrs && frameMs > 0 && frameMs < 200) {
+    if (resolution.update(frameMs, qualityMode === "auto", targetDpr)) resizeResolution(resolution.pixelRatio(targetDpr));
+    if (qualityMode === "auto" && frameMs > 0 && frameMs < 200) {
       const scale = drsGovernor.sample(frameMs);
       if (scale !== lastDrsScale) {
         grade.setQualityScale(scale);
