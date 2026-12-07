@@ -13,6 +13,21 @@
 import * as T from "three";
 import { InstancedFrustumCompactor } from "./perf-level3-instancing.js";
 import { SpiritRaftController } from "./spirit-raft-controller.js";
+import {
+  V11_LANDMARKS,
+  V11_WALKABLE_RAMPS,
+  V11_LAKEBED_GEYSERS,
+  sampleV11CurrentAt,
+} from "./secret-realm-v11-blueprint.js";
+import { SecretRealmV11Engine } from "./secret-realm-v11-engine.js";
+import { buildSecretRealmV11World } from "./secret-realm-v11-world.js";
+import { createSecretRealmV11Hud } from "./secret-realm-v11-hud.js";
+import {
+  applySecretRealmAtmosphere,
+  applySecretRealmStoneLookdev,
+  createLuminousCrystalMaterial,
+  createCavernSporeField,
+} from "./secret-realm-lookdev.js";
 import { cloneModel } from "./scene-model-placement.js";
 import { SecretRealmStateStore, WATER_LEVEL_Y, SURGE_CONFIG } from "./secret-realm-state.js";
 import { createSecretRealmHud } from "./secret-realm-hud.js";
@@ -83,6 +98,23 @@ export function createSecretRealmSystem({
   scene.add(realmGroup);
 
   const hud = createSecretRealmHud();
+  const v11Engine = new SecretRealmV11Engine();
+  const v11World = buildSecretRealmV11World();
+  const v11Hud = createSecretRealmV11Hud();
+  realmGroup.add(v11World.group);
+
+  let prevSceneFog = null;
+  let srAtmosphereLights = null;
+  let echoRingStartMs = -Infinity;
+  const v11CamForward = new T.Vector3();
+
+  const srLookdevUniforms = {
+    uWaterLevelY: { value: WATER_LEVEL_Y[1] },
+    uTime: { value: 0 },
+  };
+  const luminousCrystalMat = createLuminousCrystalMaterial();
+  const sporeField = createCavernSporeField({ count: 220, radius: 34, height: 18 });
+  realmGroup.add(sporeField.points);
 
   let active = false;
   let climaxTime = -1;
@@ -145,17 +177,20 @@ export function createSecretRealmSystem({
 
   // --- Materials ---
   const stonePbr = createTempleStonePbrSet(512);
-  const wetStoneMat = applySonarScanShader(
-    new T.MeshStandardMaterial({
-      color: 0xffffff,
-      map: stonePbr.map,
-      normalMap: stonePbr.normalMap,
-      normalScale: new T.Vector2(0.85, 0.85),
-      roughnessMap: stonePbr.roughnessMap,
-      roughness: 1.0,
-      metalness: 0.08,
-    }),
-    sonarScanUniforms,
+  const wetStoneMat = applySecretRealmStoneLookdev(
+    applySonarScanShader(
+      new T.MeshStandardMaterial({
+        color: 0xffffff,
+        map: stonePbr.map,
+        normalMap: stonePbr.normalMap,
+        normalScale: new T.Vector2(0.85, 0.85),
+        roughnessMap: stonePbr.roughnessMap,
+        roughness: 1.0,
+        metalness: 0.08,
+      }),
+      sonarScanUniforms,
+    ),
+    srLookdevUniforms,
   );
   const vineMat = new T.MeshStandardMaterial({
     color: 0x3ad4c8,
@@ -296,7 +331,7 @@ export function createSecretRealmSystem({
   const pillarCompactor = new InstancedFrustumCompactor(pillarInst, 18.0, 140);
 
   const clusterGeo = buildCrystalClusterGeometry();
-  const crystalInst = new T.InstancedMesh(clusterGeo, glowCyanMat, 36);
+  const crystalInst = new T.InstancedMesh(clusterGeo, luminousCrystalMat, 36);
   for (let i = 0; i < 36; i++) {
     const a = (i / 36) * Math.PI * 2;
     const rad = 26 + (i % 4) * 5.2;
@@ -565,23 +600,118 @@ export function createSecretRealmSystem({
   });
   const mistCtrl = new MistBridgeController(mistPlatforms);
 
+  let heroModelsMounted = false;
   function setModels(scenes) {
     astrolabe.setModel(scenes?.realm_astrolabe);
-    if (!scenes?.realm_lotus_bridge) return;
-    for (const platform of mistPlatforms) {
-      const lotus = cloneModel(scenes.realm_lotus_bridge);
-      const pad = lotus.getObjectByName("LotusPad");
-      if (!pad) continue;
-      const bounds = new T.Box3().setFromObject(pad, true);
-      const size = bounds.getSize(new T.Vector3());
-      const scale = 2.9 / Math.min(size.x, size.z);
-      lotus.scale.setScalar(scale);
-      lotus.position.y = platform.userData.halfHeight - bounds.max.y * scale;
-      lotus.traverse(mesh => {
-        if (mesh.isMesh) applyLanternDissolveShader(mesh.material, platform.material.userData.dissolveUniforms);
+    if (scenes?.realm_lotus_bridge) {
+      for (const platform of mistPlatforms) {
+        if (platform.userData.lotusMounted) continue;
+        const lotus = cloneModel(scenes.realm_lotus_bridge);
+        const pad = lotus.getObjectByName("LotusPad");
+        if (!pad) continue;
+        const bounds = new T.Box3().setFromObject(pad, true);
+        const size = bounds.getSize(new T.Vector3());
+        const scale = 2.9 / Math.min(size.x, size.z);
+        lotus.scale.setScalar(scale);
+        lotus.position.y = platform.userData.halfHeight - bounds.max.y * scale;
+        lotus.traverse(mesh => {
+          if (mesh.isMesh) applyLanternDissolveShader(mesh.material, platform.material.userData.dissolveUniforms);
+        });
+        platform.children[0].visible = false;
+        platform.userData.lotusMounted = true;
+        platform.add(lotus);
+      }
+    }
+    if (!scenes || heroModelsMounted) return;
+    const applyStoneShaderToModel = (obj) => {
+      obj.traverse((o) => {
+        if (o.isMesh && o.material && !/glow|rune|crystal|emissive|gold/i.test(o.material.name || "")) {
+          applySecretRealmStoneLookdev(o.material, srLookdevUniforms);
+        }
       });
-      platform.children[0].visible = false;
-      platform.add(lotus);
+    };
+    if (scenes.sr_cavern_rib_arch) {
+      for (const zPos of [-24, -8, 8, 24]) {
+        const arch = cloneModel(scenes.sr_cavern_rib_arch);
+        arch.position.set(0, -4.0, zPos);
+        arch.scale.set(1.55, 1.35, 1.25);
+        applyStoneShaderToModel(arch);
+        realmGroup.add(arch);
+      }
+      heroModelsMounted = true;
+    }
+    if (scenes.sr_carved_pillar) {
+      const pillarPositions = [
+        [14, -4, 14], [-14, -4, 14], [14, -4, -14], [-14, -4, -14],
+        [28, -4, 10], [-28, -4, 10], [28, -4, -10], [-28, -4, -10],
+      ];
+      for (const [px, py, pz] of pillarPositions) {
+        const p = cloneModel(scenes.sr_carved_pillar);
+        p.position.set(px, py, pz);
+        p.scale.setScalar(1.35);
+        applyStoneShaderToModel(p);
+        realmGroup.add(p);
+      }
+    }
+    if (scenes.sr_echo_bell_arch) {
+      const bellArch = cloneModel(scenes.sr_echo_bell_arch);
+      bellArch.position.set(0, 1.2, -34);
+      bellArch.scale.setScalar(1.15);
+      applyStoneShaderToModel(bellArch);
+      realmGroup.add(bellArch);
+    }
+    if (scenes.sr_tide_sluice_monolith) {
+      for (const s of sluiceSteles) {
+        const mono = cloneModel(scenes.sr_tide_sluice_monolith);
+        mono.position.set(0, -1.5, 0);
+        mono.scale.setScalar(0.95);
+        applyStoneShaderToModel(mono);
+        s.mesh.children[0].visible = false;
+        s.mesh.add(mono);
+      }
+    }
+    if (scenes.sr_lotus_mirror_raft) {
+      for (const raft of rafts) {
+        const heroRaft = cloneModel(scenes.sr_lotus_mirror_raft);
+        heroRaft.position.set(0, -0.15, 0);
+        heroRaft.scale.setScalar(0.95);
+        applyStoneShaderToModel(heroRaft);
+        raft.children[0].visible = false;
+        raft.add(heroRaft);
+      }
+    }
+    if (scenes.sr_quartz_crystal_cluster) {
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + 0.35;
+        const c = cloneModel(scenes.sr_quartz_crystal_cluster);
+        c.position.set(Math.cos(a) * 24, -4.0, Math.sin(a) * 24);
+        c.rotation.y = a;
+        c.scale.setScalar(1.35 + (i % 3) * 0.25);
+        c.traverse((o) => {
+          if (o.isMesh && /quartz|crystal/i.test(o.name || o.material?.name || "")) {
+            o.material = luminousCrystalMat;
+          }
+        });
+        realmGroup.add(c);
+      }
+    }
+    if (scenes.sr_floating_ruin_platform) {
+      for (const [fx, fy, fz] of [[-24, 1.2, 0], [24, 7.0, 0], [0, 1.2, -25]]) {
+        const plat = cloneModel(scenes.sr_floating_ruin_platform);
+        plat.position.set(fx, fy, fz);
+        plat.scale.setScalar(1.25);
+        applyStoneShaderToModel(plat);
+        realmGroup.add(plat);
+      }
+    }
+    if (scenes.sr_alcove_sanctuary) {
+      for (const alc of EAST_SAFE_ALCOVES) {
+        const shelter = cloneModel(scenes.sr_alcove_sanctuary);
+        shelter.position.set(alc.center.x, alc.center.y - 0.5, alc.center.z);
+        shelter.scale.setScalar(1.1);
+        applyStoneShaderToModel(shelter);
+        realmGroup.add(shelter);
+      }
     }
   }
   if (models) setModels(models);
@@ -737,8 +867,11 @@ export function createSecretRealmSystem({
       store.unlockEntrance();
       if (mainWorldGroup) mainWorldGroup.visible = false;
       realmGroup.visible = true;
+      prevSceneFog = scene.fog;
+      srAtmosphereLights = applySecretRealmAtmosphere(scene);
       hud.show();
-      hud.showToast("已进入沉星镜渊：沿光柱解开东、西、北三道水脉封印", 4800);
+      v11Hud.show();
+      hud.showToast("已进入沉星镜渊：沿顶部 360° 罗盘解开东、西、北三道水脉封印", 4800);
       playerPos.copy(REALM_ANCHORS.entry_ledge);
       onRealmToggle?.(true, store.state);
     },
@@ -748,6 +881,12 @@ export function createSecretRealmSystem({
       active = false;
       realmGroup.visible = false;
       hud.hide();
+      v11Hud.hide();
+      if (srAtmosphereLights) {
+        scene.remove(srAtmosphereLights.hemi, srAtmosphereLights.skyShaft, srAtmosphereLights.warmFill);
+        srAtmosphereLights = null;
+      }
+      scene.fog = prevSceneFog;
       if (mainWorldGroup) mainWorldGroup.visible = true;
       onRealmToggle?.(false, { returnToWaterfallTop, state: store.state });
     },
@@ -755,9 +894,11 @@ export function createSecretRealmSystem({
     cycleWaterLevelRemote(playerPos) {
       if (!active) return null;
       const nearStele = sluiceSteles.some((s) => playerPos.distanceTo(s.pos) <= 12.0);
-      if (!raftCtrl.isPiloting() && !nearStele) return null;
+      const canV11 = v11Engine.canControlWater(playerPos, true);
+      if (!raftCtrl.isPiloting() && !nearStele && !canV11 && !store.state.sealsUnlocked.eastTide) return null;
       const next = (store.state.waterLevel + 1) % 3;
       store.setWaterLevel(next);
+      v11Engine.waterLevel = next;
       notify(`水位切换至：${["低水位（露出湖底）", "中水位（对齐光镜）", "高水位（浮舟登顶）"][next]}`);
       return { type: "sluice", level: next };
     },
@@ -780,7 +921,9 @@ export function createSecretRealmSystem({
       if (carryingEastCore && playerPos.distanceTo(eastAltarPos) <= 3.6) {
         carryingEastCore = false;
         store.unlockSeal("eastTide");
-        notify("东侧潮汐水脉已连通！");
+        v11Engine.seals.east = true;
+        v11Engine.remoteTideUnlocked = true;
+        notify("东侧潮汐水脉已连通！已解锁 [Q] 随身远程控水");
         return { type: "east-seal-unlock" };
       }
       for (const s of sluiceSteles) {
@@ -811,11 +954,14 @@ export function createSecretRealmSystem({
       if (!store.state.sealsUnlocked.northEcho && playerPos.distanceTo(focalRingPos) <= 3.6) {
         const primed = Date.now() < echoPrimedUntil;
         const midi = primed ? 69 : 62;
+        echoRingStartMs = performance.now();
+        v11Engine.triggerNorthEcho(playerPos, Date.now());
         const res = this.onHandpanNote(midi, playerPos);
         if (res?.status === "echo-primed") {
           echoPrimedUntil = Date.now() + 2600;
         } else if (res?.status === "chord-unlocked" || res?.status === "off-beat") {
           echoPrimedUntil = 0;
+          if (res?.status === "chord-unlocked") v11Engine.seals.north = true;
         }
         return { type: "echo-strike", midi, result: res };
       }
@@ -858,6 +1004,18 @@ export function createSecretRealmSystem({
         if (y <= currentY + 1.1 && (best === null || y > best)) best = y;
       };
       consider(mistCtrl.sampleSolidFloorY(x, z));
+      for (const ramp of V11_WALKABLE_RAMPS) {
+        const dx = ramp.to.x - ramp.from.x;
+        const dz = ramp.to.z - ramp.from.z;
+        const lenSq = dx * dx + dz * dz;
+        if (lenSq < 0.01) continue;
+        const t = Math.max(0, Math.min(1, ((x - ramp.from.x) * dx + (z - ramp.from.z) * dz) / lenSq));
+        const px = ramp.from.x + dx * t;
+        const pz = ramp.from.z + dz * t;
+        if (Math.hypot(x - px, z - pz) <= (ramp.width ?? 3.6) * 0.55) {
+          consider(ramp.from.y + (ramp.to.y - ramp.from.y) * t);
+        }
+      }
       for (const raft of rafts) {
         if (Math.abs(x - raft.position.x) <= 1.85 && Math.abs(z - raft.position.z) <= 1.25) {
           consider(raft.position.y + 0.2);
@@ -944,6 +1102,15 @@ export function createSecretRealmSystem({
 
       const prevY = waterCtrl.currentY;
       waterCtrl.update(dt, clock);
+      srLookdevUniforms.uWaterLevelY.value = waterCtrl.currentY;
+      srLookdevUniforms.uTime.value = clock;
+      luminousCrystalMat.uniforms.uTime.value = clock;
+      sporeField.update(clock);
+      v11Engine.waterLevel = store.state.waterLevel;
+      v11Engine.seals.east = store.state.sealsUnlocked.eastTide;
+      v11Engine.seals.west = store.state.sealsUnlocked.westMist;
+      v11Engine.seals.north = store.state.sealsUnlocked.northEcho;
+      if (store.state.sealsUnlocked.eastTide) v11Engine.remoteTideUnlocked = true;
       const riderPos = raftCtrl.update(dt, clock, waterCtrl.currentY, raftInput || {});
       if (Math.abs(waterCtrl.currentY - prevY) > 0.02) refreshLightBeams();
 
@@ -992,6 +1159,24 @@ export function createSecretRealmSystem({
       const surge = store.tickSurge(dt);
       lakeMat.uniforms.uSurgeIntensity.value = surge.warning01;
       surgeVfx.update(clock, surge.phase, surge.warning01, surge.waveProgress, waterCtrl.currentY);
+
+      const echoAgeSec = (performance.now() - echoRingStartMs) / 1000;
+      const echoProgress01 = echoAgeSec >= 0 && echoAgeSec <= 1.6 ? echoAgeSec / 1.2 : -1;
+      v11World.update(dt, clock, {
+        waterLevelY: waterCtrl.currentY,
+        surgePhase: surge.phase,
+        surgeProgress01: surge.waveProgress,
+        northBeamEnergized: store.state.sealsUnlocked.westMist || v11Engine.seals.west,
+        echoProgress01,
+      });
+      if (camera) {
+        camera.getWorldDirection(v11CamForward);
+        v11Hud.update({ camPos: camera.position, camForward: v11CamForward, engine: v11Engine });
+      }
+      const v11Current = sampleV11CurrentAt(playerPos.x, playerPos.z, {
+        waterLevel: store.state.waterLevel,
+        surgeActive: surge.phase === "surge",
+      });
 
       const inSafeAlcove = respawnCtrl.isProtectedInAlcove(playerPos);
       if (surge.phase === "surge") {
@@ -1078,13 +1263,19 @@ export function createSecretRealmSystem({
           }
         }
       });
+      for (const g of V11_LAKEBED_GEYSERS) {
+        const horiz = Math.hypot(playerPos.x - g.x, playerPos.z - g.z);
+        if (horiz <= (g.radius ?? 2.4) && playerPos.y >= g.y - 0.5 && playerPos.y <= (g.targetY ?? 2.4) + 1.5) {
+          updraftLiftY = Math.max(updraftLiftY, 7.2);
+        }
+      }
       if (waterVeilTimer > 0) waterVeilTimer = Math.max(0, waterVeilTimer - dt);
       const cameraShake = surge.warning01 * 0.018 + (climaxTime >= 2.3 && climaxTime <= 4.2 ? 0.024 : 0);
       return {
         fade01,
         surgeWarning01: surge.warning01,
         oil01: mist.oil01,
-        windPushZ: mist.windPushZ,
+        windPushZ: mist.windPushZ + (v11Current?.z ?? 0) * 0.35,
         cameraShake,
         updraftLiftY,
         waterSurfaceY: waterCtrl.currentY,

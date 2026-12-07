@@ -10,6 +10,15 @@ import realm_star_fish from "./models/realm_star_fish.glb";
 import realm_lotus_bridge from "./models/realm_lotus_bridge.glb";
 import realm_astrolabe from "./models/realm_astrolabe.glb";
 
+import sr_carved_pillar from "./models/secret-realm/sr_carved_pillar.glb";
+import sr_echo_bell_arch from "./models/secret-realm/sr_echo_bell_arch.glb";
+import sr_tide_sluice_monolith from "./models/secret-realm/sr_tide_sluice_monolith.glb";
+import sr_lotus_mirror_raft from "./models/secret-realm/sr_lotus_mirror_raft.glb";
+import sr_quartz_crystal_cluster from "./models/secret-realm/sr_quartz_crystal_cluster.glb";
+import sr_floating_ruin_platform from "./models/secret-realm/sr_floating_ruin_platform.glb";
+import sr_cavern_rib_arch from "./models/secret-realm/sr_cavern_rib_arch.glb";
+import sr_alcove_sanctuary from "./models/secret-realm/sr_alcove_sanctuary.glb";
+
 export const ASSET_URLS = {
   realm_lotus_bridge,
   realm_astrolabe,
@@ -21,4 +30,12 @@ export const ASSET_URLS = {
   realm_crystal_cluster,
   realm_spirit_raft,
   realm_star_fish,
+  sr_carved_pillar,
+  sr_echo_bell_arch,
+  sr_tide_sluice_monolith,
+  sr_lotus_mirror_raft,
+  sr_quartz_crystal_cluster,
+  sr_floating_ruin_platform,
+  sr_cavern_rib_arch,
+  sr_alcove_sanctuary,
 };
