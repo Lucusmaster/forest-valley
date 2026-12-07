@@ -251,6 +251,7 @@ export function addVegetation(
       shader.vertexShader = "uniform float windStrength;\nuniform float forestTime;\nuniform vec3 vegetationFootfall;\nvarying float vWindWave;\nvarying float vBladeT;\nvarying vec3 vMeadowWorld;\n" + shader.vertexShader;
       shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", `
         #include <begin_vertex>
+        const bool skipInactiveMeadowEffects = ${mobile};
         vec2 mOrigin = vec2(0.0);
         #ifdef USE_INSTANCING
           mOrigin = instanceMatrix[3].xz;
@@ -264,14 +265,19 @@ export function addVegetation(
         transformed.x += (wave * 0.68 + 0.16) * ${strength.toFixed(4)} * windStrength * bend;
         transformed.z += cos(forestTime * 1.28 + mOrigin.y * 0.20 - mOrigin.x * 0.12) * ${(strength * 0.52).toFixed(4)} * windStrength * bend;
         #ifdef USE_INSTANCING
-          vec2 away = mOrigin - vegetationFootfall.xy;
-          float footDistance = length(away);
-          float pressure = (1.0 - smoothstep(.20, 1.55, footDistance)) * vegetationFootfall.z;
-          vec3 lean = vec3(away.x, 0.0, away.y) * (pressure / max(.20, footDistance));
-          vec3 right = instanceMatrix[0].xyz;
-          vec3 forward = instanceMatrix[2].xyz;
-          transformed.x += dot(lean, right) / max(0.001, dot(right, right)) * bend * 0.92;
-          transformed.z += dot(lean, forward) / max(0.001, dot(forward, forward)) * bend * 0.92;
+          if (!skipInactiveMeadowEffects || vegetationFootfall.z > 0.0) {
+            vec2 away = mOrigin - vegetationFootfall.xy;
+            float footDistance = length(away);
+            // The falloff reaches zero at 1.55 m.
+            if (!skipInactiveMeadowEffects || footDistance < 1.55) {
+              float pressure = (1.0 - smoothstep(.20, 1.55, footDistance)) * vegetationFootfall.z;
+              vec3 lean = vec3(away.x, 0.0, away.y) * (pressure / max(.20, footDistance));
+              vec3 right = instanceMatrix[0].xyz;
+              vec3 forward = instanceMatrix[2].xyz;
+              transformed.x += dot(lean, right) / max(0.001, dot(right, right)) * bend * 0.92;
+              transformed.z += dot(lean, forward) / max(0.001, dot(forward, forward)) * bend * 0.92;
+            }
+          }
         #endif
         float mDist = distance(cameraPosition.xz, mOrigin);
         transformed *= 1.0 - smoothstep(${(maxDist - fadeSpan).toFixed(1)}, ${maxDist.toFixed(1)}, mDist);
@@ -291,12 +297,15 @@ export function addVegetation(
         float translucency = pow(max(dot(viewDir, sunDir), 0.0), 2.4) * vBladeT * 0.44 * (1.0 - 0.65 * uStarStrength) * (0.20 + 0.80 * uWeatherClear);
         vec3 wetGrass = mix(vec3(1.0), vec3(0.80, 0.90, 0.88), uRainStrength * 0.50);
         diffuseColor.rgb = diffuseColor.rgb * rootAo * meadowPatch * wetGrass * (0.96 + 0.08 * vWindWave) + uSunTint * vec3(0.28, 0.46, 0.18) * translucency;
-        float frozenTip = valleyFrost * smoothstep(.38,.89,vBladeT) *
-          (.73 + .27 * sin(vMeadowWorld.x*3.8+vMeadowWorld.z*4.4));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.55,.68,.76), frozenTip * .78);
+        const bool skipInactiveMeadowEffects = ${mobile};
+        if (!skipInactiveMeadowEffects || valleyFrost > 0.0) {
+          float frozenTip = valleyFrost * smoothstep(.38,.89,vBladeT) *
+            (.73 + .27 * sin(vMeadowWorld.x*3.8+vMeadowWorld.z*4.4));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.55,.68,.76), frozenTip * .78);
+        }
       `);
     };
-    material.customProgramCacheKey = () => "valley-meadow-fine-v2-" + strength + "-" + maxDist + "-" + fadeSpan;
+    material.customProgramCacheKey = () => "valley-meadow-fine-v2-" + strength + "-" + maxDist + "-" + fadeSpan + "-" + mobile;
     return material;
   }
   const genshinPlayerPos = { value: new T.Vector3() };
