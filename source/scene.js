@@ -1588,16 +1588,16 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     }
     if (tier === 0) {
       grade.setFastPath(false);
-      grade.setQualityScale(1.0);
-      grade.setBloomEnabled(true);
+      grade.setQualityScale(mobile ? 0.85 : 1.0);
+      grade.setBloomEnabled(!mobile);
       grade.setSharpen(0);
-      atmosphere.uniforms.uShaderDetail.value = 1.0;
+      atmosphere.uniforms.uShaderDetail.value = mobile ? 0.72 : 1.0;
       sun.castShadow = !deviceProfile.isSoftwareGL;
-      shadowMoveStep = 12;
+      shadowMoveStep = mobile ? 18 : 12;
       motes.visible = true;
-      petals.count = fullPetalCount;
+      petals.count = mobile ? Math.max(12, Math.ceil(fullPetalCount * 0.65)) : fullPetalCount;
       mirror?.setEnabled(true);
-      mirror?.setCadence(0.066);
+      mirror?.setCadence(mobile ? 0.05 : 0);
       vegetation.setQuality("high");
       sunShafts.setEnabled(true);
     } else if (tier === 1) {
@@ -1607,15 +1607,15 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
       }
       grade.setQualityScale(0.80);
       grade.setSharpen(0);
-      atmosphere.uniforms.uShaderDetail.value = 0.72;
+      atmosphere.uniforms.uShaderDetail.value = mobile ? 0.48 : 0.72;
       sun.castShadow = !deviceProfile.isSoftwareGL;
-      shadowMoveStep = 18;
+      shadowMoveStep = mobile ? 22 : 18;
       motes.visible = true;
-      petals.count = Math.max(12, Math.ceil(fullPetalCount * 0.72));
-      mirror?.setEnabled(true);
-      mirror?.setCadence(0.10, 45);
+      petals.count = Math.max(12, Math.ceil(fullPetalCount * (mobile ? 0.52 : 0.72)));
+      mirror?.setEnabled(!mobile);
+      mirror?.setCadence(mobile ? 0.10 : 0);
       vegetation.setQuality("balanced");
-      sunShafts.setEnabled(true);
+      sunShafts.setEnabled(!mobile);
     } else {
       grade.setFastPath(true);
       grade.setQualityScale(mobile ? 0.75 : 0.65);
@@ -1718,7 +1718,11 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     grade.setSunScreen(sunNdc.x * 0.5 + 0.5, sunNdc.y * 0.5 + 0.5, scatter);
   }
 
-  const shadowAmortizer = new StaticShadowAmortizer({ sunAngleDeltaRad: 0.012, focusMoveThreshold: 8.0, maxIdleFrames: 20 });
+  const shadowAmortizer = new StaticShadowAmortizer({
+    sunAngleDeltaRad: 0.012,
+    focusMoveThreshold: mobile ? 14.0 : 8.0,
+    maxIdleFrames: mobile ? 45 : 20,
+  });
   const drsGovernor = new GenshinDrsGovernor({ targetMs: 1000 / 58, minScale: 0.72, maxScale: 1.0 });
   let lastDrsScale = 1.0;
   const openWorldStreamer = new OpenWorldChunkStreamer({ nearRadius: 68, midRadius: 140, farRadius: 260, maxTransitionsPerFrame: 3 });
@@ -1766,8 +1770,9 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
 
   function renderFrame(t, dt, speed, frameMs, profile) {
     socialWorld?.update(t, dt, speed, captureInProgress);
-    if (resolution.update(frameMs, qualityMode === "auto", targetDpr)) resizeResolution(resolution.pixelRatio(targetDpr));
-    if (qualityMode === "auto" && frameMs > 0 && frameMs < 200) {
+    const allowDrs = qualityMode === "auto" || mobile;
+    if (resolution.update(frameMs, allowDrs, targetDpr)) resizeResolution(resolution.pixelRatio(targetDpr));
+    if (allowDrs && frameMs > 0 && frameMs < 200) {
       const scale = drsGovernor.sample(frameMs);
       if (scale !== lastDrsScale) {
         grade.setQualityScale(scale);

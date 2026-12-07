@@ -99,7 +99,7 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
     const width = Math.max(1, lastWidth);
     const height = Math.max(1, lastHeight);
     const density = renderer.getPixelRatio();
-    const budget = (mobile ? 2_200_000 : 3_600_000) * qualityScale;
+    const budget = (mobile ? 1_150_000 : 3_600_000) * qualityScale;
     const scale = Math.min(density, Math.sqrt(budget / (width * height)));
     const fw = Math.max(1, Math.round(width * scale));
     const fh = Math.max(1, Math.round(height * scale));

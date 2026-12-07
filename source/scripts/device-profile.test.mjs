@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyDeviceCapabilities } from "../device-profile.js";
+import { classifyDeviceCapabilities, qualityDpr } from "../device-profile.js";
 
 test("classifies high-end desktop GPU into tier 0 with 4x MSAA and 3072 shadows", () => {
   const p = classifyDeviceCapabilities({
@@ -55,4 +55,12 @@ test("classifies weak mobile / integrated GPU into tier 2 performance mode", () 
   });
   assert.equal(intel.initialTier, 2);
   assert.equal(intel.isLowEnd, true);
+});
+
+test("caps mobile DPR budgets for thermal headroom while preserving desktop DPR caps", () => {
+  assert.equal(qualityDpr(0, true, 3), 1.35);
+  assert.equal(qualityDpr(1, true, 3), 1.15);
+  assert.equal(qualityDpr(2, true, 3), 1.0);
+  assert.equal(qualityDpr(0, false, 2), 2.0);
+  assert.equal(qualityDpr(1, false, 2), 1.45);
 });

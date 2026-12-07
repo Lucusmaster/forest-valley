@@ -7,12 +7,14 @@ import { RealtimePlanarWaterRig } from "./genshin-water-reflection.js";
 export function createCreekReflection(renderer, mobile) {
   const rig = new RealtimePlanarWaterRig(renderer, {
     waterLevel,
-    resolutionScale: mobile ? 0.35 : 0.5,
-    maxDimension: mobile ? 512 : 768,
-    reflectionFar: 165,
+    resolutionScale: mobile ? 0.25 : 0.5,
+    maxDimension: mobile ? 320 : 768,
+    reflectionFar: mobile ? 120 : 165,
   });
   const ready = { value: 0 };
   let enabled = true;
+  let cadenceMs = 0;
+  let lastRenderMs = -Infinity;
 
   return {
     texture: rig.texture,
@@ -20,9 +22,14 @@ export function createCreekReflection(renderer, mobile) {
     ready,
     setEnabled(flag) {
       enabled = Boolean(flag);
-      if (!enabled) ready.value = 0;
+      if (!enabled) {
+        ready.value = 0;
+        lastRenderMs = -Infinity;
+      }
     },
-    setCadence() {},
+    setCadence(intervalSec = 0) {
+      cadenceMs = Math.max(0, Number(intervalSec) || 0) * 1000;
+    },
     setSkipMeshes() {},
     addSkipMeshes() {},
     removeSkipMeshes() {},
@@ -34,7 +41,12 @@ export function createCreekReflection(renderer, mobile) {
         ready.value = 0;
         return;
       }
+      const now = typeof performance !== "undefined" ? performance.now() : 0;
+      if (cadenceMs > 0 && ready.value > 0 && now - lastRenderMs < cadenceMs) {
+        return;
+      }
       const rendered = rig.render(scene, camera, water, profile);
+      if (rendered) lastRenderMs = now;
       ready.value = rendered ? 1 : 0;
     },
     dispose() {

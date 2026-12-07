@@ -1361,7 +1361,9 @@ export function addVegetation(
       }
     },
     setQuality(mode) {
-      qualityMul = mode === "performance" ? 0.68 : mode === "balanced" ? 0.85 : 1.0;
+      qualityMul = mobile
+        ? (mode === "performance" ? 0.64 : mode === "balanced" ? 0.75 : 0.85)
+        : (mode === "performance" ? 0.68 : mode === "balanced" ? 0.85 : 1.0);
     },
     update(t, cameraPosition, speed = 0, wind = 1) {
       const still = reduceMotion.matches;
