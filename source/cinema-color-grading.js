@@ -34,6 +34,7 @@ export function createCinemaGradingMaterial({
       tDiffuse: { value: sceneTexture },
       uResolution: { value: new THREE.Vector2(1280, 720) },
       uTime: { value: 0 },
+      uInputExposure: { value: 1 },
       uExposure: { value: p.exposure },
       uContrast: { value: p.contrast },
       uSaturation: { value: p.saturation },
@@ -63,6 +64,7 @@ export function createCinemaGradingMaterial({
       uniform sampler2D tDiffuse;
       uniform vec2 uResolution;
       uniform float uTime;
+      uniform float uInputExposure;
       uniform float uExposure;
       uniform float uContrast;
       uniform float uSaturation;
@@ -145,7 +147,7 @@ export function createCinemaGradingMaterial({
 
       void main() {
         vec2 texel = 1.0 / max(uResolution, vec2(1.0));
-        vec3 col = texture2D(tDiffuse, vUv).rgb;
+        vec3 col = texture2D(tDiffuse, vUv).rgb * uInputExposure;
 
         // 1. Optical Highlight Halation (softens harsh backlit leaf/wall edges -> kills white noise!)
         if (uHalation > 0.005) {
@@ -154,7 +156,7 @@ export function createCinemaGradingMaterial({
           vec3 s2 = texture2D(tDiffuse, vUv + vec2(-off.x,  off.y)).rgb;
           vec3 s3 = texture2D(tDiffuse, vUv + vec2( off.x, -off.y)).rgb;
           vec3 s4 = texture2D(tDiffuse, vUv + vec2(-off.x, -off.y)).rgb;
-          vec3 blur = 0.25 * (s1 + s2 + s3 + s4);
+          vec3 blur = (0.25 * uInputExposure) * (s1 + s2 + s3 + s4);
           float hiMask = smoothstep(0.72, 1.35, luma(blur));
           // Real film halation scatters warm red-amber slightly wider than blue
           col += blur * vec3(1.08, 0.94, 0.80) * hiMask * uHalation * 0.42;
@@ -270,7 +272,7 @@ export function createCinemaGradingMaterial({
 /**
  * Compact In-Game & Photo-Mode Photography Filter Switcher Bar (toggle with [F] or Camera icon).
  */
-export function createCinemaFilterBar({ onSelectPreset, onCapture = null, initialPresetId = 'classic-jiangnan', mountParent = null } = {}) {
+export function createCinemaFilterBar({ onSelectPreset, onCapture = null, initialPresetId = 'classic-jiangnan', showOriginal = false, mountParent = null } = {}) {
   if (typeof document === 'undefined') {
     return { show() {}, hide() {}, toggle() {}, setActive() {}, dispose() {} };
   }
@@ -290,7 +292,8 @@ export function createCinemaFilterBar({ onSelectPreset, onCapture = null, initia
   ].join(';');
 
   const buttons = new Map();
-  for (const preset of CINEMA_PRESET_LIST) {
+  const presets = showOriginal ? [{ id: null, name: '原景', subtitle: '关闭实时摄影滤镜' }, ...CINEMA_PRESET_LIST] : CINEMA_PRESET_LIST;
+  for (const preset of presets) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.title = preset.subtitle;

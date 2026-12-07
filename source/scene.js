@@ -5,6 +5,7 @@ import { createCardInspector } from "./card-inspector.js";
 import { createTarotCards } from "./tarot-card.js";
 import { ValleyWeather, getWeatherProfile } from "./weather.js";
 import { ATMOSPHERE_PRESETS, createAtmosphereController } from "./atmosphere.js";
+import { MOBILE_RELIGHTING } from "./atmosphere-photoreal.js";
 import { createTightShadowTracker, createSunlitDustMotes, AutoExposureController } from "./overworld-photoreal-fx.js";
 import { addValleyWeatherFX } from "./valley-weather-fx.js";
 import { createValleyEnvironment } from "./valley-ibl.js";
@@ -39,6 +40,7 @@ import mossURL from "./moss.webp";
 import slateURL from "./slate.webp";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { SimplifyModifier } from "three/addons/modifiers/SimplifyModifier.js";
 import {
   mergeGeometries,
   mergeVertices,
@@ -228,7 +230,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   const surfaces = createSurfaceKit(
     T,
     {
-      ground, riverX, riverHalfWidth, rng, clamp, horizon, mirror,
+      ground, riverX, riverHalfWidth, rng, clamp, horizon, mirror, mobile, environment: scene.environment,
       rockTexture: tiledTexture(new URL(slateURL, import.meta.url).href),
       soilTexture: tiledTexture(new URL(mossURL, import.meta.url).href),
       atmosphereUniforms: atmosphere.uniforms,
@@ -276,6 +278,8 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
         }`,
     }),
   );
+  // Fill only the pixels left by opaque geometry on the mobile forward path.
+  if (mobile) sky.renderOrder = 1;
   scene.add(sky);
   markForWaterReflection(sky, false);
   const atlas = textureLoader.load(
@@ -340,7 +344,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
         .lerp(bank, clamp((3.6 - d + brokenPatch * 1.25) * 0.29, 0, 0.95))
         .lerp(dampGravel, clamp((1.2 - d) * 0.62, 0, 0.78))
         .lerp(trailColor, clamp((2.3 - trail + finePatch * 0.28) * 0.74, 0, 1));
-      color.multiplyScalar(2.53 + finePatch * 0.16 - forest * 0.23);
+      color.multiplyScalar((2.53 + finePatch * 0.16 - forest * 0.23) * (mobile ? 0.74 : 1));
       p.push(x, y, z);
       c.push(color.r, color.g, color.b);
       tread.push(clamp((2.36 - trail + brokenPatch * 0.24) * 0.83, 0, 1));
@@ -361,20 +365,52 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   terrain.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   terrain.setIndex(indices);
   terrain.computeVertexNormals();
-  const land = new T.Mesh(terrain, surfaces.groundMaterial);
-  land.receiveShadow = true;
-  parent.add(land);
-  freezeWorldTransform(land);
-  tracked.add(terrain);
-  return land;
+  function mount(geometry) {
+    const land = new T.Mesh(geometry, surfaces.groundMaterial);
+    land.receiveShadow = true;
+    parent.add(land);
+    freezeWorldTransform(land);
+    tracked.add(geometry);
+    return land;
+  }
+  if (!mobile) {
+    markForWaterReflection(mount(terrain), false);
+    return;
+  }
+  // Reuse the original smooth vertices and draw only terrain tiles in view.
+  const tile = 72;
+  const point = new T.Vector3();
+  for (let row = 0; row < nz; row += tile) {
+    for (let col = 0; col < nx; col += tile) {
+      const lastRow = Math.min(row + tile, nz), lastCol = Math.min(col + tile, nx);
+      const tileIndices = [];
+      for (let j = row; j < lastRow; j++) {
+        const first = (j * nx + col) * 6;
+        tileIndices.push(...indices.slice(first, first + (lastCol - col) * 6));
+      }
+      const geometry = new T.BufferGeometry();
+      for (const [name, attribute] of Object.entries(terrain.attributes)) geometry.setAttribute(name, attribute);
+      geometry.setIndex(tileIndices);
+      const bounds = new T.Box3();
+      for (let j = row; j <= lastRow; j++) {
+        for (let i = col; i <= lastCol; i++) {
+          point.fromBufferAttribute(terrain.attributes.position, j * (nx + 1) + i);
+          bounds.expandByPoint(point);
+        }
+      }
+      geometry.boundingBox = bounds;
+      geometry.boundingSphere = bounds.getBoundingSphere(new T.Sphere());
+      mount(geometry);
+    }
+  }
   }
   const rainWetUniforms = { uRainIntensity: atmosphere.uniforms.uRainStrength };
   applyGenshinRainWetness(surfaces.rockMaterial, rainWetUniforms);
   applyGenshinRainWetness(surfaces.woodMaterial, rainWetUniforms);
   applyGenshinRainWetness(surfaces.barkMaterial, rainWetUniforms);
   applyGenshinRainWetness(surfaces.groundMaterial, rainWetUniforms);
-  markForWaterReflection(addLand(-flank * step, flank * 2, scene), false);
-  markForWaterReflection(addLand(flank * step, southRows, scene), false);
+  addLand(-flank * step, flank * 2, scene);
+  addLand(flank * step, southRows, scene);
 
   const farRidges = createFarRidges(atmosphere.uniforms);
   markForWaterReflection(farRidges);
@@ -400,7 +436,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     dummy.updateMatrix();
     batches.get(key).entries.push([dummy.matrix.clone(), new T.Color(tint)]);
   }
-  const rockGeo = mergeVertices(new T.IcosahedronGeometry(1, 2), 0.0001),
+  const rockGeo = mergeVertices(new T.IcosahedronGeometry(1, mobile ? 1 : 2), 0.0001),
     rockPos = rockGeo.attributes.position,
     rockColors = [];
   const slate = new T.Color("#87929a"),
@@ -851,6 +887,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
       inst.setColorAt(i, c);
     });
     inst.castShadow = key !== "pegs";
+    inst.name = key;
     inst.receiveShadow = true;
     scene.add(inst);
     freezeWorldTransform(inst);
@@ -931,11 +968,20 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     if (scenes?.traveler_v2_cloak || scenes?.traveler_v2_hood || scenes?.traveler_v2_lantern) {
       globalThis.__VALLEY_TRAVELER_V2_MODELS__ = scenes;
     }
+    const simplifier = mobile ? new SimplifyModifier() : null;
     const swapBatch = (key, nextGeo) => {
       const mesh = batchMeshes.get(key);
       if (!mesh) return;
-      mesh.geometry.dispose();
-      mesh.geometry = nextGeo.clone();
+      const previous = mesh.geometry;
+      if (simplifier) {
+        const indexed = mergeVertices(nextGeo);
+        mesh.geometry = simplifier.modify(indexed, Math.max(0, indexed.attributes.position.count - 44));
+        indexed.dispose();
+      } else {
+        mesh.geometry = nextGeo.clone();
+      }
+      // The procedural fallback can be shared by other batches until they swap.
+      tracked.add(previous);
       mesh.computeBoundingSphere();
     };
     swapBatch("rockA", geo.rockBoulderA);
@@ -1036,10 +1082,10 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
       meteor.material.opacity = Math.min(1, .28 + age * 5) * Math.max(0, 1 - (age / 1.32) ** 2);
     }
   }
-  const dandelions = addDandelions(scene, tracked, calmMotion);
+  const dandelions = addDandelions(scene, tracked, calmMotion, mobile);
   const fishing = addFishing(scene, surfaces.woodMaterial, camera, surfaces.barkMaterial, loadModels, tracked, colliders);
   const water = surfaces.water(scene, lamps);
-  tracked.add(addWoodlandDetails(scene, surfaces.barkMaterial, colliders, loadModels, tracked));
+  tracked.add(addWoodlandDetails(scene, surfaces.barkMaterial, colliders, loadModels, tracked, undefined, mobile));
   const updateRavine = addRavine(scene, surfaces.rockMaterial, colliders, atmosphere.uniforms, mobile);
   for (let i = colliders.length - 1; i >= 0; i--) {
     const [x,z,radius] = colliders[i];
@@ -1137,7 +1183,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
       mount() {
         mountSlice(gorge.bodyGroup, () => {
           gardenCorridor = addGardenCorridor(gorge.bodyGroup, surfaces, { amberGlass }, colliders,
-            nearLamp(gorge), tracked, reducedMotion);
+            nearLamp(gorge), tracked, reducedMotion, mobile);
         });
         warmShaders(gorge.bodyGroup);
         return [
@@ -1582,29 +1628,22 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     southValley?.setTier(tier);
     weatherFx.setQuality(tier);
     targetDpr = qualityDpr(tier, mobile, devicePixelRatio);
-    if (mobile && tier >= 1) {
-      grade.setFastPath(true);
-      grade.setBloomEnabled(false);
-    }
     if (tier === 0) {
-      grade.setFastPath(false);
+      grade.setFastPath(mobile);
       grade.setQualityScale(1.0);
       grade.setBloomEnabled(!mobile);
-      grade.setSharpen(mobile ? 0.02 : 0);
+      grade.setSharpen(0);
       atmosphere.uniforms.uShaderDetail.value = mobile ? 0.85 : 1.0;
       sun.castShadow = !deviceProfile.isSoftwareGL;
       shadowMoveStep = mobile ? 18 : 12;
       motes.visible = true;
       petals.count = mobile ? Math.max(12, Math.ceil(fullPetalCount * 0.65)) : fullPetalCount;
       mirror?.setEnabled(true);
-      mirror?.setCadence(mobile ? 0.05 : 0);
       vegetation.setQuality("high");
-      sunShafts.setEnabled(true);
+      sunShafts.setEnabled(!mobile);
     } else if (tier === 1) {
-      if (!mobile) {
-        grade.setFastPath(false);
-        grade.setBloomEnabled(true);
-      }
+      grade.setFastPath(mobile);
+      grade.setBloomEnabled(!mobile);
       grade.setQualityScale(0.80);
       grade.setSharpen(0);
       atmosphere.uniforms.uShaderDetail.value = mobile ? 0.48 : 0.72;
@@ -1612,8 +1651,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
       shadowMoveStep = mobile ? 22 : 18;
       motes.visible = true;
       petals.count = Math.max(12, Math.ceil(fullPetalCount * (mobile ? 0.52 : 0.72)));
-      mirror?.setEnabled(!mobile);
-      mirror?.setCadence(mobile ? 0.10 : 0);
+      mirror?.setEnabled(true);
       vegetation.setQuality("balanced");
       sunShafts.setEnabled(!mobile);
     } else {
@@ -1666,6 +1704,9 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     const profile = getWeatherProfile(weather.current);
     const flash = weather.update(t, calmMotion.matches, options.onThunder);
     atmosphere.syncWeather(profile, dt, flash, weather.lightningDir, dt === 0);
+    const clear = atmosphere.uniforms.uWeatherClear.value;
+    const stars = atmosphere.uniforms.uStarStrength.value;
+    const relight = mobile ? (0.36 + 0.64 * clear) * (1 - 0.62 * stars) : 0;
 
     const kw = dt > 0 ? 1 - Math.exp(-1.9 * Math.min(dt, 0.1)) : 1;
     smoothSunMul += (profile.sunMul - smoothSunMul) * kw;
@@ -1674,32 +1715,33 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     smoothMistMul += (profile.mistMul - smoothMistMul) * kw;
 
     sun.color.copy(L.sunColor);
-    sun.intensity = L.sunIntensity * smoothSunMul + flash * 1.15;
+    sun.intensity = L.sunIntensity * smoothSunMul * (1 + relight * MOBILE_RELIGHTING.sunBoost) + flash * 1.15;
     if (flash > 0) sun.color.lerp(thunderTint, flash * 0.82);
     hemi.color.copy(L.hemiSky);
     hemi.groundColor.copy(L.hemiGround);
-    hemi.intensity = L.hemiIntensity * smoothHemiMul + flash * 0.42;
+    hemi.intensity = L.hemiIntensity * smoothHemiMul * (1 - relight * MOBILE_RELIGHTING.hemiReduction) + flash * 0.42;
     skyBounce.color.copy(L.bounceColor);
-    skyBounce.intensity = L.bounceIntensity * (0.65 + 0.35 * atmosphere.uniforms.uWeatherClear.value);
+    skyBounce.intensity = L.bounceIntensity * (0.65 + 0.35 * clear) * (1 - relight * MOBILE_RELIGHTING.bounceReduction);
 
     // Harmonize scene fog color & density with active weather and time-of-day (no feedback drift).
     scene.fog.color.copy(L.fogColor);
     if (profile.fogTint && profile.fogTintMix > 0) {
       weatherFogTint.set(profile.fogTint);
-      const nightDim = 1.0 - atmosphere.uniforms.uStarStrength.value * 0.58;
+      const nightDim = 1.0 - stars * 0.58;
       weatherFogTint.multiplyScalar(nightDim);
-      scene.fog.color.lerp(weatherFogTint, profile.fogTintMix * (0.4 + 0.6 * (1 - atmosphere.uniforms.uWeatherClear.value)));
+      scene.fog.color.lerp(weatherFogTint, profile.fogTintMix * (0.4 + 0.6 * (1 - clear)));
     }
     if (flash > 0) scene.fog.color.lerp(thunderTint, flash * 0.22);
     atmosphere.uniforms.uFogColor.value.copy(scene.fog.color);
-    scene.fog.density = L.fogDensity * smoothFogMul;
+    scene.fog.density = L.fogDensity * smoothFogMul * (1 - relight * MOBILE_RELIGHTING.fogReduction);
     scene.background.copy(scene.fog.color);
-    const sunClear = atmosphere.uniforms.uWeatherClear.value * (1 - atmosphere.uniforms.uStarStrength.value * 0.85);
+    const sunClear = clear * (1 - stars * 0.85);
     const adaptedExposure = autoExposure.update(0.016, 1 - sunClear * 0.35, L.sunIntensity);
     renderer.toneMappingExposure = L.exposure * (adaptedExposure / 1.04) * (1.0 - atmosphere.uniforms.uCloudDarkness.value * 0.06);
     const envBase = ATMOSPHERE_PRESETS[atmosphere.getPresetId()]?.iblIntensity ?? (atmosphere.getPresetId() === "twilight" ? 0.78 : 0.85);
-    const envStrength = envBase * (0.48 + 0.52 * atmosphere.uniforms.uWeatherClear.value) + flash * 0.35;
+    const envStrength = envBase * (0.48 + 0.52 * clear) + flash * 0.35;
     valleyEnv.apply(scene, atmosphere.getPresetId(), envStrength);
+    surfaces.setWaterEnvironment(scene.environment, envStrength);
     if (surfaces?.photoUniforms) surfaces.photoUniforms.uSunClear.value = sunClear;
 
     const curSunDir = atmosphere.uniforms.uSunDirection.value;
@@ -1899,9 +1941,10 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
 
   function renderViews(profile) {
     if (mainWorldGroup.visible) {
+      if (mobile) vegetation.updateView(camera);
       for (const compactor of frustumCompactors) compactor.update(camera);
       mirror?.update(scene, camera, water, profile);
-      grade.render(profile);
+      grade.render(profile, captureInProgress);
     } else {
       // Preserve parentage for streamed nodes while masking the valley render.
       const first = maskedValleyRoots.length;
@@ -1911,7 +1954,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
           root.visible = false;
         }
       }
-      try { grade.render(profile); }
+      try { grade.render(profile, captureInProgress); }
       finally {
         for (let i = first; i < maskedValleyRoots.length; i++) maskedValleyRoots[i].visible = true;
         maskedValleyRoots.length = first;

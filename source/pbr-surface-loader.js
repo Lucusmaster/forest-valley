@@ -39,6 +39,113 @@ export async function loadPhotogrammetryPbrSet(basePath, { repeat = 1, anisotrop
   }
 }
 
+// Map each projection in metres, including the normal and ORM samples. This
+// keeps texture scale consistent on rotated and non-uniformly scaled instances.
+export function applyWorldRockPbr(material, set, wetness, { scale = 0.72, mobile = false } = {}) {
+  Object.assign(material, set);
+  material.bumpMap = null;
+  material.roughness = 1;
+  material.aoMapIntensity = 0.86;
+  material.customProgramCacheKey = () => "valley-world-rock-pbr-" + mobile;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uRockScale = { value: scale };
+    shader.uniforms.uRockWetness = wetness;
+    const varyings = "varying vec3 vRockWorld;\nvarying vec3 vRockNormal;\n";
+    shader.vertexShader = varyings + shader.vertexShader.replace(
+      "#include <worldpos_vertex>",
+      `#include <worldpos_vertex>
+      vec4 rockPosition = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        rockPosition = instanceMatrix * rockPosition;
+      #endif
+      vRockWorld = (modelMatrix * rockPosition).xyz;
+      vRockNormal = inverseTransformDirection(transformedNormal, viewMatrix);`
+    );
+    shader.fragmentShader = (varyings + "uniform float uRockScale, uRockWetness;\n" + shader.fragmentShader)
+      .replace("#include <normalmap_pars_fragment>", `#include <normalmap_pars_fragment>
+        ${mobile ? `
+        void rockProjection(vec2 uv, float w, inout vec3 stone, inout vec2 orm, out vec2 slope) {
+          // Gradients are evaluated before the branch so mip selection stays continuous at axis transitions.
+          vec2 dx = dFdx(uv), dy = dFdy(uv);
+          slope = vec2(0.0);
+          if (w <= 0.0) return;
+          stone += textureGrad(map, uv, dx, dy).rgb * w;
+          orm += textureGrad(aoMap, uv, dx, dy).rg * w;
+          slope = (textureGrad(normalMap, uv, dx, dy).xy * 2.0 - 1.0) * w;
+        }` : ""}
+      `)
+      .replace("#include <map_fragment>", `
+        vec3 rockWorldNormal = normalize(vRockNormal);
+        vec3 weights = abs(rockWorldNormal);
+        weights *= weights;
+        weights *= weights;
+        ${mobile ? "weights = max(weights - 0.055, 0.0);" : ""}
+        weights /= dot(weights, vec3(1.0));
+        vec3 p = vRockWorld * uRockScale;
+        vec2 yz = p.zy + vec2(0.16, 0.39), xz = p.xz, xy = p.xy + vec2(0.71, 0.32);
+        ${mobile ? `
+        vec3 stone = vec3(0.0);
+        vec2 orm = vec2(0.0), dx, dy, dz;
+        rockProjection(yz, weights.x, stone, orm, dx);
+        rockProjection(xz, weights.y, stone, orm, dy);
+        rockProjection(xy, weights.z, stone, orm, dz);
+        vec3 rockDetail = vec3(0.0, dx.y, dx.x) + vec3(dy.x, 0.0, dy.y) + vec3(dz, 0.0);` : `
+        vec3 stone = texture2D(map, yz).rgb * weights.x
+          + texture2D(map, xz).rgb * weights.y + texture2D(map, xy).rgb * weights.z;
+        vec2 orm = texture2D(aoMap, yz).rg * weights.x
+          + texture2D(aoMap, xz).rg * weights.y + texture2D(aoMap, xy).rg * weights.z;
+        vec2 dx = texture2D(normalMap, yz).xy * 2.0 - 1.0;
+        vec2 dy = texture2D(normalMap, xz).xy * 2.0 - 1.0;
+        vec2 dz = texture2D(normalMap, xy).xy * 2.0 - 1.0;
+        vec3 rockDetail = weights.x * vec3(0.0, dx.y, dx.x)
+          + weights.y * vec3(dy.x, 0.0, dy.y) + weights.z * vec3(dz, 0.0);`}
+        float fissure = mix(0.52, 1.05, smoothstep(0.15, 0.94, orm.x));
+        diffuseColor.rgb *= stone * fissure * mix(vec3(1.0), vec3(0.66, 0.73, 0.76), uRockWetness);
+      `)
+      .replace("#include <roughnessmap_fragment>", `
+        float roughnessFactor = mix(clamp(orm.y, 0.52, 0.99), 0.45, uRockWetness * 0.65);
+      `)
+      .replace("#include <normal_fragment_maps>", `
+        rockDetail -= rockWorldNormal * dot(rockWorldNormal, rockDetail);
+        float relief = mix(1.15, 0.65, uRockWetness) * (1.0 - smoothstep(22.0, 66.0, length(vViewPosition)));
+        normal = transformDirection(rockWorldNormal + rockDetail * relief, viewMatrix) * faceDirection;
+      `)
+      .replace("#include <aomap_fragment>", T.ShaderChunk.aomap_fragment.replace("texture2D( aoMap, vAoMapUv ).r", "orm.x"));
+  };
+  material.needsUpdate = true;
+}
+
+// Source rocks can carry separate vertices at cap/UV seams and per-face colours.
+// Smooth across matching positions while keeping the source triangle topology.
+export function smoothRockVertexNormals(geometry, smoothColors = false) {
+  const { position, normal, color } = geometry.attributes;
+  const groups = new Map();
+  const keys = new Array(position.count);
+  const vec = new T.Vector3();
+  for (let i = 0; i < position.count; i++) {
+    vec.fromBufferAttribute(position, i).multiplyScalar(100000).round();
+    const key = `${vec.x},${vec.y},${vec.z}`;
+    const group = groups.get(key) ?? { normal: new T.Vector3(), color: new T.Vector3(), count: 0 };
+    group.normal.add(vec.fromBufferAttribute(normal, i));
+    if (smoothColors) group.color.add(vec.fromBufferAttribute(color, i));
+    group.count++;
+    groups.set(key, group);
+    keys[i] = group;
+  }
+  for (const group of groups.values()) {
+    group.normal.normalize();
+    group.color.divideScalar(group.count);
+  }
+  for (let i = 0; i < keys.length; i++) {
+    const group = keys[i];
+    normal.setXYZ(i, group.normal.x, group.normal.y, group.normal.z);
+    if (smoothColors) color.setXYZ(i, group.color.x, group.color.y, group.color.z);
+  }
+  normal.needsUpdate = true;
+  if (smoothColors) color.needsUpdate = true;
+  return geometry;
+}
+
 /**
  * Inject Stochastic Anti-Tiling & High-Frequency Close-Up Micro-Detail into any MeshStandardMaterial.
  * Breaks up periodic UV tiling across large terrain/cliff surfaces and adds crisp micro-relief within 3m.

@@ -3,11 +3,12 @@ import * as T from "three";
 import { caveDeck, echoCave, ground, nearPath, riverX, riverHalfWidth, waterfalls, realmClearance, rng } from "./terrain.js";
 import { onModelsReady } from "./model-kit.js";
 import { sunDirection } from "./valley-sky.js";
+import { smoothRockVertexNormals } from "./pbr-surface-loader.js";
 
-function strata(seed) {
+function strata(seed, mobile) {
   const random = rng(seed);
   const p = [], colors = [], indices = [], uv = [];
-  const count = 17;
+  const count = mobile ? 11 : 17;
   const tones = ["#a7b1b4", "#b1babc", "#969d9b", "#bec1b6", "#a0aba5", "#b5b9ac"];
   const feet = Array.from({ length: count }, () => 0.82 + random() * 0.35);
   const bend = (random() - 0.5) * 0.37;
@@ -46,13 +47,13 @@ function strata(seed) {
   geometry.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  return geometry;
+  return smoothRockVertexNormals(geometry);
 }
 
 export function addRavine(scene, slate, colliders, atmosphereUniforms, mobile = false) {
   const clock = { value: 0 };
   const random = rng(552019);
-  const rockShapes = [strata(442), strata(8301), strata(9182)];
+  const rockShapes = [442, 8301, 9182].map(seed => strata(seed, mobile));
   const rockGroups = [[], [], []];
   const tints = ["#9cabad", "#9299a0", "#b0ada0", "#8e988c", "#8c9b9c", "#a1a198"];
   function crag(x, z, width, height, depth, yaw, sink = 0.09, cliffBackdrop = false) {
@@ -138,13 +139,13 @@ export function addRavine(scene, slate, colliders, atmosphereUniforms, mobile = 
     instancedRocks.push(mesh);
   });
 
-  const cancelModels = onModelsReady(({ geo }) => {
+  const cancelModels = mobile ? null : onModelsReady(({ geo }) => {
     const replacements = [geo.rockCrag, geo.rockCliff, geo.rockCrag];
     instancedRocks.forEach((mesh, idx) => {
       const nextGeo = replacements[idx].clone();
       if (idx === 2) nextGeo.rotateY(Math.PI * 0.72);
       mesh.geometry.dispose();
-      mesh.geometry = nextGeo;
+      mesh.geometry = smoothRockVertexNormals(nextGeo);
       mesh.computeBoundingSphere();
     });
   });

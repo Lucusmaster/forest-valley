@@ -2,14 +2,15 @@ import { skyHeading, skyShader, sunDirection } from "./valley-sky.js";
 import { lakeStillness, moonLakeZ, riverEnd, riverStart, waterLevel, waterfalls, worldEdge } from "./terrain.js";
 import { waterfallFoot } from "./ravine.js";
 import { injectPhotorealForestSurface } from "./overworld-photoreal-fx.js";
-import { loadPhotogrammetryPbrSet, applyAntiTilingMicroDetail } from "./pbr-surface-loader.js";
+import { loadPhotogrammetryPbrSet, applyAntiTilingMicroDetail, applyWorldRockPbr } from "./pbr-surface-loader.js";
+import { createWaterRippleNormal, mobileWaterFragment } from "./genshin-water-reflection.js";
 
 // The local moss and slate tiles are complemented by procedural grain for wood and bark.
 export function createSurfaceKit(
   T,
   {
     ground, riverX, riverHalfWidth, rng, clamp,
-    horizon, mirror, rockTexture, soilTexture, atmosphereUniforms,
+    horizon, mirror, rockTexture, soilTexture, atmosphereUniforms, mobile, environment,
   },
   tracked,
 ) {
@@ -26,6 +27,19 @@ export function createSurfaceKit(
     tracked.add(value);
     return value;
   };
+  const waterEnvMap = { value: null };
+  const uWaterEnvSize = { value: new T.Vector3() };
+  const uWaterEnvIntensity = { value: 1 };
+  function setWaterEnvironment(texture, intensity) {
+    if (!mobile) return;
+    if (texture && waterEnvMap.value !== texture) {
+      const { width, height } = texture.image;
+      waterEnvMap.value = texture;
+      uWaterEnvSize.value.set(1 / width, 1 / height, Math.log2(height / 4));
+    }
+    uWaterEnvIntensity.value = intensity;
+  }
+  setWaterEnvironment(environment, 1);
   function canvasTexture(canvas, colorSpace = T.NoColorSpace) {
     const texture = keep(new T.CanvasTexture(canvas));
     texture.colorSpace = colorSpace;
@@ -402,9 +416,15 @@ export function createSurfaceKit(
   });
   function terrainFinish(material, isTrail) {
     const detailMapUniform = { value: isTrail ? trailMap.map : soilMap };
+    const floorNormal = { value: trailMap.normalMap };
+    const floorOrm = { value: trailMap.roughnessMap };
     material.userData.detailMapUniform = detailMapUniform;
+    material.userData.floorNormal = floorNormal;
+    material.userData.floorOrm = floorOrm;
     material.onBeforeCompile = (shader) => {
       shader.uniforms.detailMap = detailMapUniform;
+      shader.uniforms.floorNormal = floorNormal;
+      shader.uniforms.floorOrm = floorOrm;
       shader.uniforms.valleyWetness = wetness;
       shader.uniforms.valleyFrost = frost;
       const surfaceVarying = isTrail ? "varying float vTread; varying vec2 vHabitat;" : "varying vec3 vStoneNormal;";
@@ -424,7 +444,7 @@ export function createSurfaceKit(
         ${detailVertex}`,
       );
       shader.fragmentShader =
-        "uniform sampler2D detailMap;\nuniform float valleyWetness, valleyFrost;\n" + surfaceVarying
+        "uniform sampler2D detailMap, floorNormal, floorOrm;\nuniform float valleyWetness, valleyFrost;\n" + surfaceVarying
         + "\nvarying vec3 vSurfaceWorld;\n" + shader.fragmentShader;
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <map_fragment>",
@@ -438,6 +458,9 @@ export function createSurfaceKit(
         float green = smoothstep(-.032, .071, mossPaint.g - mossPaint.r);
         float treadMask = smoothstep(.17, .9, vTread + (litter.r - .085) * 1.8 - green * .13);
         vec3 forestFloor = mossPaint * (1.65 + litter.g * 3.2) + vec3(.022,.019,.012);
+        ${mobile ? `float canopyShade = 0.89 + 0.08 * sin(tiles.x * .32 + tiles.y * .47)
+          * cos(tiles.y * .22 - tiles.x * .15);
+        forestFloor *= mix(vec3(.98, 1.13, .85), vec3(1.0), vHabitat.x) * canopyShade;` : ""}
         float leafMould = vHabitat.x * smoothstep(.10, .66, .25 + 3.5 * litter.r - 2.4 * litter.g);
         vec3 leafBed = gravel * vec3(.82,.61,.41) + mossPaint * .68;
         forestFloor = mix(forestFloor, leafBed, leafMould * .68);
@@ -450,7 +473,8 @@ export function createSurfaceKit(
         float puddle = valleyWetness * smoothstep(0.60, 0.86, puddleField + treadMask * 0.18) * (0.28 + 0.72 * treadMask);
         float wetRim = valleyWetness * smoothstep(0.46, 0.70, puddleField + treadMask * 0.18);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.77, 0.80), wetRim * 0.65);
-        float surfaceRoughness = mix(.95 - silt * .18, texture2D(roughnessMap, gravelUv).g, treadMask);
+        float surfaceRoughness = mix(${mobile ? "clamp(texture2D(floorOrm, vMapUv).g, .55, .98)" : ".95 - silt * .18"},
+          texture2D(roughnessMap, gravelUv).g, treadMask);
         float waterline = .51 + litter.r * 2.2;` : `
         // Blend the three projections on oblique faces. Large slabs and small chips share a scale.
         vec3 stonePosition = vSurfaceWorld * vec3(.46, .71, .46);
@@ -487,9 +511,13 @@ export function createSurfaceKit(
         "#include <normal_fragment_maps>",
         isTrail ? `
         vec3 gravelNormal = texture2D(normalMap, gravelUv).xyz * 2.0 - 1.0;
-        gravelNormal.xy *= normalScale * mix(.25, 1.0, treadMask) * (1.0 - puddle * .85)
-          * (1.0 - smoothstep(9.0, 30.0, length(vViewPosition)));
-        normal = normalize(getTangentFrame(-vViewPosition, normal, gravelUv) * gravelNormal);` :
+        float groundRelief = (1.0 - puddle * .85) * (1.0 - smoothstep(9.0, 30.0, length(vViewPosition)));
+        ${mobile ? `vec3 forestNormal = texture2D(floorNormal, vMapUv).xyz * 2.0 - 1.0;
+        gravelNormal = mix(forestNormal, gravelNormal, treadMask);
+        gravelNormal.xy *= normalScale * groundRelief;
+        normal = normalize(getTangentFrame(-vViewPosition, normal, vMapUv) * gravelNormal);` :
+        `gravelNormal.xy *= normalScale * mix(.25, 1.0, treadMask) * groundRelief;
+        normal = normalize(getTangentFrame(-vViewPosition, normal, gravelUv) * gravelNormal);`}` :
         `// Use the height of the visible layer at a fixed world scale, dampened in rain to prevent 2x2 quad mosaic aliasing.
         vec2 pixelSize = max(vec2(length(dFdx(vViewPosition)), length(dFdy(vViewPosition))), vec2(.003));
         vec2 heightGradient = vec2(dFdx(relief), dFdy(relief)) / pixelSize;
@@ -511,7 +539,7 @@ export function createSurfaceKit(
           : "float rainCoat = valleyWetness * (0.22 + 0.78 * ledge) * (1.0 - mossMask * 0.88);\nroughnessFactor = mix(roughnessFactor, mix(.40, .88, mossMask), rainCoat * .82);"}`,
       );
     };
-    material.customProgramCacheKey = () => isTrail ? "valley-forest-floor" : "valley-triplanar-slate";
+    material.customProgramCacheKey = () => isTrail ? "valley-forest-floor-" + mobile : "valley-triplanar-slate";
     return material;
   }
   const groundMaterial = terrainFinish(
@@ -521,6 +549,10 @@ export function createSurfaceKit(
     textured(rockMap, { vertexColors: true, bumpScale: 0.058 }), false,
   );
   rockMaterial.color.multiplyScalar(2.25);
+  const cliffMaterial = keep(new T.MeshStandardMaterial({
+    vertexColors: true, side: T.DoubleSide, roughness: 0.95,
+  }));
+  const lakeStoneMaterial = keep(new T.MeshStandardMaterial({ color: "#52634a", roughness: 0.97 }));
   const woodMaterial = textured(woodMap, {
     color: 0xc7b4a4,
     normalStrength: .72,
@@ -538,7 +570,7 @@ export function createSurfaceKit(
     uSunClear: { value: 1.0 },
     uWaterLevelY: { value: 0.02 },
   };
-  injectPhotorealForestSurface(groundMaterial, photoUniforms);
+  if (!mobile) injectPhotorealForestSurface(groundMaterial, photoUniforms);
   injectPhotorealForestSurface(rockMaterial, photoUniforms);
   injectPhotorealForestSurface(woodMaterial, photoUniforms);
   const barkMaterial = textured(barkMap, {
@@ -587,7 +619,7 @@ export function createSurfaceKit(
   };
   barkMaterial.customProgramCacheKey = () => "valley-organic-bark-v3";
 
-  applyAntiTilingMicroDetail(groundMaterial, { microScale: 5.5, microStrength: 0.07 });
+  if (!mobile) applyAntiTilingMicroDetail(groundMaterial, { microScale: 5.5, microStrength: 0.07 });
   applyAntiTilingMicroDetail(rockMaterial, { microScale: 6.2, microStrength: 0.08 });
   applyAntiTilingMicroDetail(woodMaterial, { microScale: 7.0, microStrength: 0.06 });
   applyAntiTilingMicroDetail(barkMaterial, { microScale: 6.8, microStrength: 0.07 });
@@ -607,11 +639,14 @@ export function createSurfaceKit(
     loadPhotogrammetryPbrSet("./assets/pbr/mossy_slate", { repeat: 1, anisotropy: 8 }).then(trackPbrSet),
     loadPhotogrammetryPbrSet("./assets/pbr/weathered_wood", { repeat: 1, anisotropy: 8 }).then(trackPbrSet),
     loadPhotogrammetryPbrSet("./assets/pbr/pine_bark", { repeat: 1, anisotropy: 8 }).then(trackPbrSet),
-  ]).then(([forestGround, gravelTrail, mossySlate, weatheredWood, pineBark]) => {
+    loadPhotogrammetryPbrSet("./assets/pbr/temple_stone", { repeat: 1, anisotropy: 8 }).then(trackPbrSet),
+  ]).then(([forestGround, gravelTrail, mossySlate, weatheredWood, pineBark, templeStone]) => {
     if (forestGround) {
       groundMaterial.map = forestGround.map;
       groundMaterial.aoMap = forestGround.aoMap;
       groundMaterial.aoMapIntensity = 0.65;
+      groundMaterial.userData.floorNormal.value = forestGround.normalMap;
+      groundMaterial.userData.floorOrm.value = forestGround.aoMap;
       groundMaterial.needsUpdate = true;
     }
     if (gravelTrail) {
@@ -623,14 +658,13 @@ export function createSurfaceKit(
       groundMaterial.needsUpdate = true;
     }
     if (mossySlate) {
-      rockMaterial.map = mossySlate.map;
-      rockMaterial.bumpMap = mossySlate.map;
-      rockMaterial.normalMap = mossySlate.normalMap;
-      rockMaterial.normalScale = new T.Vector2(0.85, 0.85);
-      rockMaterial.aoMap = mossySlate.aoMap;
-      rockMaterial.aoMapIntensity = 0.72;
-      rockMaterial.roughnessMap = mossySlate.roughnessMap;
-      rockMaterial.needsUpdate = true;
+      applyWorldRockPbr(rockMaterial, mossySlate, wetness, { mobile });
+      lakeStoneMaterial.color.set("#b3bf9a").multiplyScalar(1.55);
+      applyWorldRockPbr(lakeStoneMaterial, templeStone ?? mossySlate, wetness, { scale: 0.9, mobile });
+    }
+    if (templeStone || mossySlate) {
+      cliffMaterial.color.multiplyScalar(4.6);
+      applyWorldRockPbr(cliffMaterial, mossySlate ?? templeStone, wetness, { scale: 0.56, mobile });
     }
     if (weatheredWood) {
       woodMaterial.map = weatheredWood.map;
@@ -867,6 +901,7 @@ export function createSurfaceKit(
         fog: true,
         defines: {
           WATER_LAMPS: lamps.length,
+          ...(mobile ? { MOON_LAKE_Z: moonLakeZ.toFixed(1) } : {}),
           ...(mirror?.isCubeReflection
             ? { VALLEY_CUBE_REFLECTION: 1 }
             : mirror ? { VALLEY_SCENE_REFLECTION: 1 } : {}),
@@ -895,6 +930,11 @@ export function createSurfaceKit(
           uLightningDir: atmosphereUniforms?.uLightningDir ?? { value: new T.Vector3(0.24, 0.27, -0.93).normalize() },
           uShaderDetail: atmosphereUniforms?.uShaderDetail ?? { value: 1.0 },
           uLampScale: atmosphereUniforms?.uLampScale ?? { value: 1.0 },
+          ...(mobile && {
+            rippleNormal: { value: keep(createWaterRippleNormal()) },
+            waterEnvMap, uWaterEnvSize, uWaterEnvIntensity,
+            uWeatherClear: atmosphereUniforms?.uWeatherClear ?? { value: 1.0 },
+          }),
           ...(mirror && {
             ...(mirror.isCubeReflection
               ? { mirrorCube: { value: mirror.envTexture } }
@@ -930,7 +970,7 @@ export function createSurfaceKit(
           gl_Position = projectionMatrix * mvPosition;
           #include <fog_vertex>
         }`,
-        fragmentShader: `
+        fragmentShader: mobile ? mobileWaterFragment : `
         uniform float clock;
         uniform float uLampScale;
         uniform float uRainStrength;
@@ -1197,7 +1237,13 @@ export function createSurfaceKit(
       }),
     );
     const water = new T.Group();
-    for (const [first, last] of [[0, northRows], [northRows, along]]) {
+    const reaches = [];
+    if (mobile) {
+      for (let row = 0; row < along; row += 72) reaches.push([row, Math.min(row + 72, along)]);
+    } else {
+      reaches.push([0, northRows], [northRows, along]);
+    }
+    for (const [first, last] of reaches) {
       const reach = keep(new T.BufferGeometry());
       const stride = across + 1, begin = first * stride, end = (last + 1) * stride;
       for (const [name, attribute] of Object.entries(geometry.attributes)) {
@@ -1335,11 +1381,14 @@ export function createSurfaceKit(
     updateClimate,
     surfaceState: () => ({ wetness:wetness.value, frost:frost.value }),
     rockMaterial,
+    cliffMaterial,
+    lakeStoneMaterial,
     woodMaterial,
     barkMaterial,
     archTextures,
     archPbr,
     water,
+    setWaterEnvironment,
     update,
     ripple,
     pulse,

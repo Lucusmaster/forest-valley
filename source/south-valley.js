@@ -576,7 +576,7 @@ export function addSouthValley(scene, { tracked, surfaces, amberGlass, mobile, a
     jade: surface("#7da896", .44, { envMapIntensity: .48 }),
     pagodaEaves: surface("#4d5c65", .84, { ...tileTex, side: T.DoubleSide, envMapIntensity: 1.05 }),
     recessStone: surface("#313a3a", .95, { ...stoneTex, envMapIntensity: .22 }),
-    mossStone: surface("#52634a", .97, { envMapIntensity: .22 }),
+    mossStone: surfaces.lakeStoneMaterial,
     cane: surface("#447548", .72, { envMapIntensity: .34 }),
     node: surface("#789453", .78, { envMapIntensity: .32 }),
     leaves: ["#245843", "#34734f", "#53844e"].map(color => surface(color, .78, { side: T.DoubleSide, envMapIntensity: .34 })),
@@ -707,7 +707,7 @@ export function addSouthValley(scene, { tracked, surfaces, amberGlass, mobile, a
     bounds[1].box.union(addMoonPagodaBamboo(shore, pagoda, materials, keep, tracked));
     const deadwood = [moonLakeZ-21, moonLakeZ-12].slice(0, mobile ? 1 : 2).map(z =>
       [riverX(z)-riverHalfWidth(z)-9, z, .86, 3.25, .27]);
-    keep(addWoodlandDetails(shore, post, colliders, loadModels, tracked, deadwood));
+    keep(addWoodlandDetails(shore, post, colliders, loadModels, tracked, deadwood, mobile));
   };
   const mountLakeWetland = () => {
     if (!wetland) wetland = addWetland(lake, mobile, loadModels, true, tracked);

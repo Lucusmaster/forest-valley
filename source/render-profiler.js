@@ -130,6 +130,11 @@ export function createRenderProfiler(renderer, now = () => performance.now()) {
       disjointEvents: disjoint,
       frameIntervalMs: summarize(rows.flatMap(frame => frame.frameMs > 0 ? [frame.frameMs] : [])),
       renderCpuMs: summarize(rows.map(frame => frame.cpuMs)),
+      renderGpuMs: summarize(rows.flatMap(frame => {
+        const spans = Object.values(frame.passes);
+        return spans.length && spans.every(pass => pass.gpuValid && !pass.pending)
+          ? [spans.reduce((total, pass) => total + pass.gpuMs, 0)] : [];
+      })),
       tickCpuMs: summarize(rows.flatMap(frame => frame.tickMs == null ? [] : [frame.tickMs])),
       programs: info.programs?.length ?? null,
       drawCalls: summarize(rows.map(frame => frame.calls)),

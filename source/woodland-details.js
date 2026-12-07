@@ -12,7 +12,7 @@ const northernDeadwood = [
   [25.3, -15.0, 1.21, 5.3, 0.39],
 ];
 
-export function addWoodlandDetails(scene, bark, colliders, loadModels = onModelsReady, tracked, placements = northernDeadwood) {
+export function addWoodlandDetails(scene, bark, colliders, loadModels = onModelsReady, tracked, placements = northernDeadwood, mobile = false) {
   const random = rng(59021);
   const up = new T.Vector3(0, 1, 0);
   const bodyShape = new T.CylinderGeometry(0.72, 1, 1, 12, 3);
@@ -160,7 +160,7 @@ export function addWoodlandDetails(scene, bark, colliders, loadModels = onModels
       for (const mesh of logMeshes) mesh.geometry = geometry;
     }
     for (const cap of capMeshes) cap.visible = false;
-    if (fungi && fungi.parent) {
+    if (!mobile && fungi && fungi.parent) {
       fungi.geometry.dispose();
       fungi.geometry = geo.bracketFungi.clone();
       fungi.computeBoundingSphere();

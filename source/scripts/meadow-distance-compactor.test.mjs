@@ -86,4 +86,8 @@ test("frustum compaction uploads only changed slots and keeps pending edits unti
   const restoredVersion = mesh.instanceMatrix.version;
   assert.equal(sample(2), 3);
   assert.equal(mesh.instanceMatrix.version, restoredVersion, "shrinking only the count needs no upload");
+
+  camera.aspect = 1.3;
+  camera.updateProjectionMatrix();
+  assert.equal(compactor.update(camera), 4);
 });

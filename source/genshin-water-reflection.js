@@ -24,6 +24,138 @@ import { computeMirroredCameraPose } from './genshin-pipeline-core.js';
 
 export const REFLECTION_LAYER = 5;
 
+// The same small, periodic normal tile supplies wind, chop and capillary waves.
+export function createWaterRippleNormal() {
+  const size = 128;
+  const pixels = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size * Math.PI * 2;
+      const v = y / size * Math.PI * 2;
+      const a = Math.cos(2 * u + 3 * v + 0.7 * Math.sin(u - v));
+      const b = Math.cos(-3 * u + 2 * v + 0.5 * Math.sin(u + 2 * v));
+      const c = Math.cos(u + 5 * v + 0.6 * Math.sin(2 * u - 3 * v));
+      const index = (y * size + x) * 4;
+      pixels[index] = Math.round(127.5 * (1 + 0.41 * a - 0.43 * b + 0.12 * c));
+      pixels[index + 1] = Math.round(127.5 * (1 + 0.58 * a + 0.24 * b + 0.18 * c));
+      pixels[index + 2] = 255;
+      pixels[index + 3] = 255;
+    }
+  }
+  const texture = new THREE.DataTexture(pixels, size, size);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export const mobileWaterFragment = /* glsl */ `
+  uniform float clock, uRainStrength, uWeatherClear, uStarStrength, uLampScale, uWaterEnvIntensity;
+  uniform vec3 sunDirection, uSunTint, uWaterEnvSize;
+  uniform sampler2D rippleNormal, waterEnvMap;
+  uniform vec4 impacts[6], lampPositions[WATER_LAMPS];
+  varying vec4 vCurrent, vDisturbance;
+  varying float vDepth;
+  varying vec3 vWorld;
+
+  #define ENVMAP_TYPE_CUBE_UV
+  #define CUBEUV_TEXEL_WIDTH uWaterEnvSize.x
+  #define CUBEUV_TEXEL_HEIGHT uWaterEnvSize.y
+  #define CUBEUV_MAX_MIP uWaterEnvSize.z
+  #include <cube_uv_reflection_fragment>
+  #include <fog_pars_fragment>
+
+  float waterHash(vec2 p) {
+    vec3 q = fract(p.xyx * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+  }
+
+  void main() {
+    if (vDepth <= 0.0) discard;
+    vec3 toEye = cameraPosition - vWorld;
+    float range = length(toEye);
+    vec3 view = toEye / max(range, 0.001);
+    vec2 p = vWorld.xz;
+    vec2 wind = texture2D(rippleNormal, p * 0.23 + clock * vec2(0.018, -0.032)).rg * 2.0 - 1.0;
+    vec2 chop = texture2D(rippleNormal, p.yx * 0.61 + clock * vec2(-0.039, 0.024)).gr * 2.0 - 1.0;
+    vec2 current = vec2(vCurrent.x, vCurrent.y - clock * 0.38);
+    vec2 ripple = texture2D(rippleNormal, current * 1.28 + wind * 0.08).rg * 2.0 - 1.0;
+    float lakeCalm = 1.0 - smoothstep(2.0, 12.0, abs(vWorld.z - MOON_LAKE_Z));
+    vec2 slope = (wind * 0.069 + chop * 0.042 + ripple * 0.026) * mix(1.0, 0.55, lakeCalm);
+    slope += vCurrent.zw * ripple.y * vDisturbance.x * 0.085;
+
+    float contact = 0.0;
+    for (int i = 0; i < 6; i++) {
+      float age = clock - impacts[i].z;
+      if (age < 0.0 || age > 2.75) continue;
+      vec2 delta = p - impacts[i].xy;
+      float radius = length(delta);
+      float front = radius - age * 1.26 - 0.045;
+      float envelope = (1.0 - smoothstep(0.0, 0.09 + age * 0.22, abs(front))) * exp(-age * 1.15) * impacts[i].w;
+      slope += delta / max(radius, 0.075) * cos(front * 22.0) * envelope * 0.164;
+      contact += envelope;
+    }
+    if (uRainStrength > 0.015 && range < 23.0) {
+      vec2 cell = p * 2.05;
+      float seed = waterHash(floor(cell));
+      vec2 drop = fract(cell) - vec2(0.28 + seed * 0.44, 0.63 - seed * 0.29);
+      float age = fract(clock * (1.1 + seed * 0.55) + seed * 9.7);
+      float radius = length(drop);
+      float wave = radius - age * 0.47;
+      float ring = (1.0 - smoothstep(0.0, 0.095, abs(wave))) * (1.0 - age) *
+        smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(9.0, 23.0, range)) * uRainStrength;
+      slope += drop / max(radius, 0.025) * cos(wave * 52.0) * ring * 0.16;
+      contact += ring * 0.30;
+    }
+
+    vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
+    float NoV = clamp(dot(view, normal), 0.0, 1.0);
+    float edge = 1.0 - NoV;
+    float fresnel = 0.022 + 0.76 * edge * edge * edge * edge * edge;
+    vec3 reflected = reflect(-view, normal);
+    reflected.y = max(0.04, reflected.y);
+    vec3 ibl = textureCubeUV(waterEnvMap, normalize(reflected), 0.17 + uRainStrength * 0.18).rgb;
+    ibl *= uWaterEnvIntensity * mix(vec3(0.35, 0.49, 0.49), vec3(0.67, 0.79, 0.84), smoothstep(0.04, 0.65, reflected.y));
+
+    float travel = vDepth / max(0.42, NoV * 0.58 + 0.48);
+    float absorption = exp2(-2.8 * travel);
+    vec3 shallow = vec3(0.084, 0.148, 0.087);
+    vec3 deep = vec3(0.006, 0.024, 0.029);
+    vec3 color = mix(mix(deep, shallow, absorption), ibl, fresnel);
+    vec3 halfVector = normalize(view + sunDirection);
+    float sunAngle = max(0.0, dot(normal, halfVector));
+    float highlight = pow(sunAngle, 768.0) * 2.05 + pow(sunAngle, 100.0) * 0.11;
+    color += uSunTint * highlight * uWeatherClear * (1.0 - uStarStrength) * smoothstep(0.02, 0.32, sunDirection.y);
+
+    if (uLampScale > 0.09) {
+      float glow = 0.0;
+      for (int i = 0; i < WATER_LAMPS; i++) {
+        vec3 toLamp = lampPositions[i].xyz - vWorld;
+        float range2 = dot(toLamp, toLamp);
+        if (range2 > 110.0) continue;
+        vec3 halfLamp = normalize(view + normalize(toLamp));
+        glow += pow(max(0.0, dot(halfLamp, normal)), 145.0) * lampPositions[i].w /
+          (2.5 + range2 * 0.36) * (1.0 - smoothstep(70.0, 110.0, range2));
+      }
+      color += vec3(1.0, 0.49, 0.17) * glow * uLampScale * smoothstep(0.09, 0.20, uLampScale);
+    }
+
+    float shore = 1.0 - smoothstep(0.018, 0.07, abs(vDepth - 0.043 - 0.018 * wind.r));
+    float foam = shore * smoothstep(0.25, 0.73, ripple.r) * 0.22
+      + vDisturbance.x * smoothstep(-0.10, 0.64, ripple.r) * 0.27
+      + vDisturbance.z * (0.42 + 0.22 * ripple.g) + vDisturbance.w * 0.23;
+    color += vec3(0.48, 0.66, 0.73) * (foam + 0.12 * contact);
+    float opacity = mix(0.985 - absorption * 0.49, 0.998, fresnel) + foam * 0.62;
+    gl_FragColor = vec4(color, min(1.0, opacity) * smoothstep(0.004, 0.074, vDepth));
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    #include <fog_fragment>
+  }
+`;
+
 /**
  * Helper to tag major scene landmarks (pavilion, terrain, sky dome, big trees, lanterns, rafts)
  * so they appear in the 60Hz real-time water reflection, while automatically skipping grass,

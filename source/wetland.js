@@ -400,7 +400,7 @@ export function addWetland(scene, mobile, loadModels = onModelsReady, lake = fal
   }
   batch("water-lily-pads", padShape(), material(true, true), pads);
   const lotusMesh = batch("water-lily-flowers", blossomShape(), material(true), flowers);
-  loadModels(({ geo }) => {
+  if (!mobile) loadModels(({ geo }) => {
     if (!lotusMesh || !lotusMesh.parent) return;
     lotusMesh.geometry.dispose();
     lotusMesh.geometry = geo.lotusFlower.clone();

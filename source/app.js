@@ -1495,8 +1495,10 @@ for (const type of ["keydown", "keyup"]) {
     event.stopImmediatePropagation();
   }, { capture: true, signal: lifetime.signal });
 }
+const touchCinema = matchMedia("(pointer: coarse)").matches;
 const cinemaFilterBar = createCinemaFilterBar({
-  initialPresetId: "classic-jiangnan",
+  initialPresetId: touchCinema ? null : "classic-jiangnan",
+  showOriginal: touchCinema,
   mountParent: gameScreen,
   onSelectPreset: (id) => {
     game?.setCinemaPreset(id);

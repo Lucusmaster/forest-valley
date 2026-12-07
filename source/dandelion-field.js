@@ -1,13 +1,14 @@
 import * as T from "three";
 import { ground, rng } from "./terrain.js";
-import { matte, part, rounded, stroke } from "./sculpt-kit.js";
+import { matte, part, rounded, sculpture, stroke } from "./sculpt-kit.js";
 import { mergeRigidParts, freezeLocalTransform } from "./static-meshes.js";
 
 export const dandelionClusters = [[-42.9,25.9],[-29.5,21.1],[-21.6,22.45],[-15.8,-41.8],[33.4,-30.1],[37.85,-37.4]];
 
-export function addDandelions(scene, tracked, reducedMotion) {
-  const random = rng(12593), orb = rounded(), group = new T.Group();
-  const tuft = new T.SphereGeometry(1,8,5);
+export function addDandelions(scene, tracked, reducedMotion, mobile) {
+  const random = rng(12593), group = new T.Group();
+  const orb = mobile ? sculpture(new T.SphereGeometry(1, 8, 5)) : rounded();
+  const tuft = mobile ? new T.IcosahedronGeometry(1) : new T.SphereGeometry(1,8,5);
   const leaf = matte(0x567447, {vertexColors:true}), seed = matte(0xbba17e);
   const puff = new T.MeshBasicMaterial({color:0xfff5e0});
   const clusters = dandelionClusters.map(([x,z]) => ({ x,z,y:ground(x,z)+.45, nextAt:0 }));

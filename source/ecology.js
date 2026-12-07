@@ -99,7 +99,7 @@ function createFish(scene, mobile, loadModels, lake) {
     .10 + random() * .09, .19 + random() * .24, .59 + random() * .34,
   )));
   scene.add(mesh);
-  loadModels(({ geo }) => {
+  if (!mobile) loadModels(({ geo }) => {
     if (!mesh.parent) return;
     mesh.geometry.dispose();
     mesh.geometry = geo.fishChubSwim.clone();

@@ -2,6 +2,7 @@ import { Vector3 } from "three";
 import { freezeLocalTransform } from "./static-meshes.js";
 import { applyGenshinFoliageTranslucency } from "./genshin-visual-enhancers.js";
 import { createMeadowDistanceCompactor } from "./meadow-distance-compactor.js";
+import { InstancedFrustumCompactor } from "./perf-level3-instancing.js";
 import { applyGenshinGpuFoliage } from "./genshin-gpu-foliage.js";
 import { markForWaterReflection } from "./genshin-water-reflection.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -53,16 +54,17 @@ export function addVegetation(
   const direction = new T.Vector3();
   const batches = new Map(), detailMeshes = [], closeMeadowMeshes = [], midMeadowMeshes = [], farMeadowMeshes = [];
   const meadowCompactors = new WeakMap();
+  const viewCompactors = [];
   let qualityMul = 1.0;
   const detailDistance = mobile ? 28 : 38;
-  const closeMeadowDistance = mobile ? 14 : 20;
-  const midMeadowDistance = mobile ? 30 : 44;
-  const farMeadowDistance = mobile ? 64 : 96;
+  const closeMeadowDistance = mobile ? 17 : 20;
+  const midMeadowDistance = mobile ? 23 : 44;
+  const farMeadowDistance = 96;
 
   const meadowFadeDistance = { close: closeMeadowDistance, mid: midMeadowDistance, far: farMeadowDistance };
 
-  function batch(name, geometry, material, { shadow = false, depth = null, tile = 0, nearby = false, meadow = "" } = {}) {
-    batches.set(name, { geometry, material, shadow, depth, tile, nearby, meadow, entries: [] });
+  function batch(name, geometry, material, { shadow = false, depth = null, tile = 0, nearby = false, meadow = "", viewBound = 0 } = {}) {
+    batches.set(name, { geometry, material, shadow, depth, tile, nearby, meadow, viewBound, entries: [] });
   }
 
   function put(name, x, y, z, sx, sy, sz, yaw, tint, pitch = 0, roll = 0) {
@@ -87,7 +89,7 @@ export function addVegetation(
   }
 
   function atlasCard(column, row, shape) {
-    const geometry = new T.PlaneGeometry(1, 1, 3, 2);
+    const geometry = new T.PlaneGeometry(1, 1, mobile ? 2 : 3, 2);
     const positions = geometry.attributes.position;
     const uv = geometry.attributes.uv;
     for (let i = 0; i < uv.count; i++) {
@@ -203,7 +205,7 @@ export function addVegetation(
     return material;
   }
 
-  const trunks = flutedLimbGeometry(T);
+  const trunks = flutedLimbGeometry(T, mobile);
   const distantTrunks = new T.CylinderGeometry(0.68, 1, 1, 8);
   const pine = atlasCard(0, 0, "spray");
   const broadleaf = atlasCard(1, 0, "crown");
@@ -218,12 +220,13 @@ export function addVegetation(
   tracked.add(leafDepth);
   const groundTiles = { tile: 0 }, nearbyTiles = { tile: 72, nearby: true };
   const closeMeadowTiles = { tile: 24, meadow: "close" };
-  const midMeadowTiles = { tile: 48, meadow: "mid" };
+  const midMeadowTiles = { tile: mobile ? 36 : 48, meadow: "mid" };
   const farMeadowTiles = { tile: 48, meadow: "far" };
-  batch("wood", trunks, barkMaterial, { shadow: true });
-  batch("distantWood", distantTrunks, barkMaterial);
+  const treeTile = mobile ? 72 : 0;
+  batch("wood", trunks, barkMaterial, { shadow: true, tile: treeTile });
+  batch("distantWood", distantTrunks, barkMaterial, { viewBound: mobile ? 14 : 0 });
   batch("shrubWood", shrubWoodGeometry(T, rng(41982)), barkMaterial, groundTiles);
-  batch("pine", pine, needles, { shadow: true, depth: pineDepth });
+  batch("pine", pine, needles, { shadow: true, depth: pineDepth, tile: treeTile });
   const groveAtlas = pineCrownAtlas(T, rng(3981));
   const groveMaterial = foliage(0.018, 0x273c32, 0.10, groveAtlas);
   tracked.add(groveAtlas);
@@ -233,10 +236,10 @@ export function addVegetation(
     for (let i = 0; i < uv.count; i++) {
       uv.setX(i, (variant + 0.012 + uv.getX(i) * 0.976) / 3);
     }
-    batch("pineCanopy" + variant, crown, groveMaterial);
+    batch("pineCanopy" + variant, crown, groveMaterial, { viewBound: mobile ? 10 : 0 });
   }
-  batch("broadleaf", broadleaf, hardwood, { shadow: true, depth: leafDepth });
-  batch("distantBroadleaf", broadleaf, hardwood);
+  batch("broadleaf", broadleaf, hardwood, { shadow: true, depth: leafDepth, tile: treeTile });
+  batch("distantBroadleaf", broadleaf, hardwood, { viewBound: mobile ? 14 : 0 });
   function meadowFlutter(material, strength, maxDist, fadeSpan) {
     material.onBeforeCompile = (shader) => {
       shader.uniforms.forestTime = time;
@@ -290,11 +293,11 @@ export function addVegetation(
       shader.fragmentShader = "uniform float valleyFrost;\nuniform vec3 uSunDirection;\nuniform vec3 uSunTint;\nuniform float uStarStrength;\nuniform float uWeatherClear;\nuniform float uRainStrength;\nvarying float vWindWave;\nvarying float vBladeT;\nvarying vec3 vMeadowWorld;\n" + shader.fragmentShader;
       shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", `
         #include <color_fragment>
-        float rootAo = mix(0.80, 1.14, smoothstep(0.0, 0.55, vBladeT));
+        float rootAo = mix(${mobile ? "0.72, 1.08" : "0.80, 1.14"}, smoothstep(0.0, 0.55, vBladeT));
         float meadowPatch = 0.94 + 0.08 * sin(vMeadowWorld.x * 0.24 + cos(vMeadowWorld.z * 0.21) * 1.4);
         vec3 viewDir = normalize(vMeadowWorld - cameraPosition);
         vec3 sunDir = normalize(uSunDirection);
-        float translucency = pow(max(dot(viewDir, sunDir), 0.0), 2.4) * vBladeT * 0.44 * (1.0 - 0.65 * uStarStrength) * (0.20 + 0.80 * uWeatherClear);
+        float translucency = pow(max(dot(viewDir, sunDir), 0.0), 2.4) * vBladeT * ${mobile ? "0.20" : "0.44"} * (1.0 - 0.65 * uStarStrength) * (0.20 + 0.80 * uWeatherClear);
         vec3 wetGrass = mix(vec3(1.0), vec3(0.80, 0.90, 0.88), uRainStrength * 0.50);
         diffuseColor.rgb = diffuseColor.rgb * rootAo * meadowPatch * wetGrass * (0.96 + 0.08 * vWindWave) + uSunTint * vec3(0.28, 0.46, 0.18) * translucency;
         const bool skipInactiveMeadowEffects = ${mobile};
@@ -313,24 +316,27 @@ export function addVegetation(
     uSunDir: atmosphereUniforms?.uSunDirection ?? { value: new T.Vector3(0.45, 0.72, 0.52).normalize() },
     uSunColor: atmosphereUniforms?.uSunTint ?? { value: new T.Color(0xfff0cc) },
   };
-  const closeGrassMat = applyGenshinFoliageTranslucency(meadowFlutter(new T.MeshLambertMaterial({
-    vertexColors: true, side: T.DoubleSide, emissive: 0x4c783c, emissiveIntensity: 0.30,
-  }), 0.42, closeMeadowDistance, 6), genshinSun);
-  const midGrassMat = applyGenshinFoliageTranslucency(meadowFlutter(new T.MeshLambertMaterial({
-    vertexColors: true, side: T.DoubleSide, emissive: 0x4e7a3e, emissiveIntensity: 0.29,
-  }), 0.38, midMeadowDistance, 11), genshinSun);
-  const farGrassMat = applyGenshinFoliageTranslucency(meadowFlutter(new T.MeshLambertMaterial({
-    vertexColors: true, side: T.DoubleSide, emissive: 0x527c42, emissiveIntensity: 0.28,
-  }), 0.32, farMeadowDistance, 18), genshinSun);
+  function grassMaterial(emissive, emissiveIntensity, wind, range, fadeSpan) {
+    const material = meadowFlutter(new T.MeshLambertMaterial({
+      vertexColors: true, side: T.DoubleSide, emissive,
+      emissiveIntensity: mobile ? 0.12 : emissiveIntensity,
+    }), wind, range, fadeSpan);
+    return mobile ? material : applyGenshinFoliageTranslucency(material, genshinSun);
+  }
+  const closeGrassMat = grassMaterial(0x4c783c, 0.30, 0.42, closeMeadowDistance, 6);
+  const midGrassMat = grassMaterial(0x4e7a3e, 0.29, 0.38, midMeadowDistance, mobile ? 10 : 11);
+  const farGrassMat = mobile ? null : grassMaterial(0x527c42, 0.28, 0.32, farMeadowDistance, 18);
   const lushDaisyMat = applyGenshinFoliageTranslucency(meadowFlutter(new T.MeshLambertMaterial({
     vertexColors: true, side: T.DoubleSide, emissive: 0x62704a, emissiveIntensity: 0.24,
   }), 0.30, midMeadowDistance, 10), genshinSun);
-  batch("lushCloseA", fineGrassGeometry(T, rng(31047), 64, "close"), closeGrassMat, closeMeadowTiles);
-  batch("lushCloseB", fineGrassGeometry(T, rng(77419), 64, "close"), closeGrassMat, closeMeadowTiles);
-  batch("lushMidA", fineGrassGeometry(T, rng(81023), 44, "mid"), midGrassMat, midMeadowTiles);
-  batch("lushMidB", fineGrassGeometry(T, rng(94117), 44, "mid"), midGrassMat, midMeadowTiles);
-  batch("lushFar", fineGrassGeometry(T, rng(52891), 24, "far"), farGrassMat, farMeadowTiles);
-  batch("meadowDaisies", meadowDaisiesGeometry(T, rng(66301)), lushDaisyMat, midMeadowTiles);
+  const closeBlades = mobile ? 36 : 64;
+  const midBlades = mobile ? 13 : 44;
+  batch("lushCloseA", fineGrassGeometry(T, rng(31047), closeBlades, "close", mobile), closeGrassMat, closeMeadowTiles);
+  batch("lushCloseB", fineGrassGeometry(T, rng(77419), closeBlades, "close", mobile), closeGrassMat, closeMeadowTiles);
+  batch("lushMidA", fineGrassGeometry(T, rng(81023), midBlades, "mid", mobile), midGrassMat, midMeadowTiles);
+  batch("lushMidB", fineGrassGeometry(T, rng(94117), midBlades, "mid", mobile), midGrassMat, midMeadowTiles);
+  if (!mobile) batch("lushFar", fineGrassGeometry(T, rng(52891), 24, "far"), farGrassMat, farMeadowTiles);
+  batch("meadowDaisies", meadowDaisiesGeometry(T, rng(66301), mobile ? 2 : 5), lushDaisyMat, midMeadowTiles);
   batch("fern", atlasCard(0, 1, "ground"), woodland);
   batch("grass", atlasCard(1, 1, "ground"), woodland);
   batch("lowLeaves", atlasCard(1, 0, "ground"), woodland);
@@ -340,11 +346,11 @@ export function addVegetation(
   batch("woodSorrel", sorrelGeometry(T, rng(74261), false), groundLeaf, nearbyTiles);
   batch("woodSorrelBloom", sorrelGeometry(T, rng(61515), true), groundLeaf, nearbyTiles);
   batch("youngFern", brackenGeometry(T, rng(42196), 5, 9), groundLeaf, nearbyTiles);
-  const forestGrass = meadowGeometry(T, rng(25183), true);
+  const forestGrass = meadowGeometry(T, rng(25183), true, mobile);
   batch("forestGrass", forestGrass, groundLeaf, nearbyTiles);
   const trailBlades = [
     forestGrass.clone().rotateY(.36).translate(-.14, 0, .06),
-    meadowGeometry(T, rng(31857), true).rotateY(2.17).translate(.16, 0, -.07),
+    meadowGeometry(T, rng(31857), true, mobile).rotateY(2.17).translate(.16, 0, -.07),
   ];
   batch("trailGrass", mergeGeometries(trailBlades), groundLeaf, nearbyTiles);
   trailBlades.forEach((blades) => blades.dispose());
@@ -373,7 +379,7 @@ export function addVegetation(
   const blossomPaint = flutter(new T.MeshLambertMaterial({
     vertexColors: true, side: T.DoubleSide, emissive: 0x684454, emissiveIntensity: 0.26,
   }), 0.055);
-  batch("floweringSprigs", floweringSprig(T, rng(65381)), blossomPaint);
+  batch("floweringSprigs", floweringSprig(T, rng(65381), mobile), blossomPaint, { viewBound: mobile ? 4 : 0 });
   const grassMask = new T.TextureLoader().load(new URL(grassMaskURL, import.meta.url).href);
   grassMask.anisotropy = atlas.anisotropy;
   tracked.add(grassMask);
@@ -404,7 +410,7 @@ export function addVegetation(
   batch("bracken", brackenGeometry(T, rng(93652)), flutter(new T.MeshLambertMaterial({
     vertexColors: true, side: T.DoubleSide, emissive: 0x29413a, emissiveIntensity: 0.11,
   }), 0.14), groundTiles);
-  const mossShape = new T.IcosahedronGeometry(1, 2);
+  const mossShape = new T.IcosahedronGeometry(1, mobile ? 0 : 2);
   const mossPoints = mossShape.attributes.position;
   const mossColors = [];
   const mossColor = new T.Color();
@@ -1165,8 +1171,8 @@ export function addVegetation(
   // 2) Mid   (0-44m): medium-dense 0.78m grid of 34-blade tufts bridging to mid slopes
   // 3) Far   (0-96m): sparse 1.38m grid keeping distant hillsides lush with low GPU cost
   const carpetRand = rng(448209);
-  const grassRich = new T.Color("#589e50");
-  const grassSun = new T.Color("#86c25c");
+  const grassRich = new T.Color(mobile ? "#789159" : "#589e50");
+  const grassSun = new T.Color(mobile ? "#91a664" : "#86c25c");
   const grassShade = new T.Color("#427b48");
   const grassCool = new T.Color("#4e945f");
   const carpetColor = new T.Color();
@@ -1214,17 +1220,17 @@ export function addVegetation(
           .multiplyScalar(0.87 + random() * 0.24);
 
         if (tier === "close") {
-          const wS = (mobile ? 1.06 : 0.92) * (0.85 + random() * 0.34);
-          const hS = (0.78 + random() * 0.46) * trailEdge * (0.86 + openSun * 0.26);
+          const wS = (mobile ? 1.42 : 0.92) * (0.85 + random() * 0.34);
+          const hS = ((mobile ? 0.69 : 0.78) + random() * 0.46) * trailEdge * (0.86 + openSun * 0.26);
           const variant = random() < 0.5 ? "lushCloseA" : "lushCloseB";
           put(variant, x, y - 0.04, z, wS, hS, wS, yaw, carpetColor, pitch, roll);
         } else if (tier === "mid") {
-          const wS = (mobile ? 1.15 : 1.00) * (0.86 + random() * 0.36);
-          const hS = (0.76 + random() * 0.46) * trailEdge * (0.84 + openSun * 0.28);
+          const wS = (mobile ? 1.31 : 1.00) * (0.86 + random() * 0.36);
+          const hS = ((mobile ? 0.56 : 0.76) + random() * 0.46) * trailEdge * (0.84 + openSun * 0.28);
           const variant = random() < 0.5 ? "lushMidA" : "lushMidB";
           put(variant, x, y - 0.04, z, wS, hS, wS, yaw, carpetColor, pitch, roll);
 
-          const flowerChance = (0.14 + openSun * 0.18) * (trail > 1.30 ? 1 : 0.45);
+          const flowerChance = (0.14 + openSun * 0.18) * (trail > 1.30 ? 1 : 0.45) * (mobile ? 0.28 : 1);
           if (random() < flowerChance) {
             const fScale = (0.75 + random() * 0.48) * trailEdge;
             const fTint = daisyTints[Math.floor(random() * daisyTints.length)];
@@ -1232,7 +1238,7 @@ export function addVegetation(
               fScale, fScale * (0.88 + openSun * 0.24), fScale, random() * turn, fTint, pitch, roll);
           }
         } else {
-          const wS = (mobile ? 1.36 : 1.18) * (0.88 + random() * 0.38);
+          const wS = 1.18 * (0.88 + random() * 0.38);
           const hS = (0.74 + random() * 0.40) * trailEdge * (0.82 + openSun * 0.28);
           put("lushFar", x, y - 0.045, z, wS, hS, wS, yaw, carpetColor, pitch, roll);
         }
@@ -1270,6 +1276,11 @@ export function addVegetation(
         if (data.meadow) {
           meadowCompactors.set(mesh, createMeadowDistanceCompactor(mesh, meadowFadeDistance[data.meadow]));
         }
+        if (data.viewBound) {
+          mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+          mesh.instanceColor.setUsage(T.DynamicDrawUsage);
+          viewCompactors.push(new InstancedFrustumCompactor(mesh, data.viewBound, 580));
+        }
         if (data.nearby) detailMeshes.push(mesh);
         if (data.meadow === "close") closeMeadowMeshes.push(mesh);
         if (data.meadow === "mid") midMeadowMeshes.push(mesh);
@@ -1285,9 +1296,8 @@ export function addVegetation(
     return added;
   }
 
-  // Stage 1 populates far meadow immediately so every hillside is lush on Frame 1;
-  // dense mid & close grass layers stream in during Stage 2 slices to eliminate the ~1s startup stall.
-  populateMeadowLayer(mobile ? 1.88 : 1.38, "far");
+  // Mobile hillsides use the forest floor material. Desktop still streams dense grass over its far layer.
+  if (!mobile) populateMeadowLayer(1.38, "far");
   flushBatches();
 
   const mountedMeadowSlices = new Set();
@@ -1297,8 +1307,8 @@ export function addVegetation(
   function mountMeadow(sliceId) {
     if (mountedMeadowSlices.has(sliceId)) return [];
     mountedMeadowSlices.add(sliceId);
-    const closeStep = mobile ? 0.72 : 0.48;
-    const midStep = mobile ? 1.18 : 0.78;
+    const closeStep = mobile ? 0.84 : 0.48;
+    const midStep = mobile ? 1.55 : 0.78;
     let added = [];
     if (sliceId === "mid" || sliceId === "mid-south" || sliceId === "mid-lake") {
       const [start, end, seed] = sliceId === "mid" ? [null, closeSplitZ, 448211]
@@ -1338,12 +1348,15 @@ export function addVegetation(
   }
 
   const seasonalMaterials = [...new Set([needles, groveMaterial, hardwood, closeGrassMat,
-    midGrassMat, farGrassMat, woodland, groundLeaf, grassPaint])];
+    midGrassMat, farGrassMat, woodland, groundLeaf, grassPaint].filter(Boolean))];
   const seasonalBases = seasonalMaterials.map(material => material.color.clone());
   const seasonTint = new T.Color();
   return {
     canopyCover,
     mountMeadow,
+    updateView(camera) {
+      for (const compactor of viewCompactors) compactor.update(camera);
+    },
     getReflectionSkipMeshes() {
       return [...detailMeshes, ...closeMeadowMeshes, ...midMeadowMeshes, ...farMeadowMeshes];
     },
@@ -1384,8 +1397,9 @@ export function addVegetation(
       lastCullZ = z;
       lastCullQuality = qualityMul;
       const dDist = detailDistance * qualityMul;
-      const cDist = closeMeadowDistance * qualityMul;
-      const mDist = midMeadowDistance * qualityMul;
+      const mobileMeadowScale = qualityMul >= 0.85 ? 1 : qualityMul >= 0.75 ? 0.8 : 0.65;
+      const cDist = closeMeadowDistance * (mobile ? mobileMeadowScale : qualityMul);
+      const mDist = midMeadowDistance * (mobile ? mobileMeadowScale : qualityMul);
       const fDist = farMeadowDistance * (qualityMul === 1 ? 1 : 0.78 + qualityMul * 0.22);
       for (const mesh of detailMeshes) {
         const { center, radius } = mesh.boundingSphere;
@@ -1399,8 +1413,8 @@ export function addVegetation(
   };
 }
 
-function flutedLimbGeometry(T) {
-  const geo = new T.CylinderGeometry(0.68, 1, 1, 10, 3);
+function flutedLimbGeometry(T, mobile) {
+  const geo = new T.CylinderGeometry(0.68, 1, 1, mobile ? 8 : 10, mobile ? 1 : 3);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
@@ -1588,7 +1602,7 @@ function fallenLeaf(T, lobed = false) {
 
 // A fork of flowering twigs has volume from above, below and in the reflection.
 // The whole shape is instanced, including the stems, calyxes and folded petals.
-function floweringSprig(T, random) {
+function floweringSprig(T, random, mobile) {
   const positions = [], colors = [], indices = [];
   const stem = new T.Color("#695b49"), barkTip = new T.Color("#9e876a");
   const throat = new T.Color("#ba7494"), rim = new T.Color("#ffedeb");
@@ -1629,7 +1643,8 @@ function floweringSprig(T, random) {
       const tipL = petalPoint(a - 0.29, 0.99, 0.49, rim);
       const tipR = petalPoint(a + 0.27, 0.96, 0.40, rim);
       const right = petalPoint(a + 0.55, 0.66, 0.12, throat);
-      indices.push(disk, left, tipL, disk, tipL, tipR, disk, tipR, right);
+      if (mobile) indices.push(disk, tipL, tipR);
+      else indices.push(disk, left, tipL, disk, tipL, tipR, disk, tipR, right);
     }
   }
   const root = new T.Vector3(0, 0, 0), mid = new T.Vector3(0.50, 0.14, -0.04);
@@ -1646,7 +1661,7 @@ function floweringSprig(T, random) {
     const b = vertex(tip.x + 0.05, tip.y + 0.016, tip.z + side * 0.06, leaf);
     const c = vertex(tip.x + 0.17, tip.y - 0.04, tip.z + side * 0.07, leaf);
     indices.push(a, b, c);
-    for (let floret = 0; floret < 4; floret++) {
+    for (let floret = 0; floret < (mobile ? 3 : 4); floret++) {
       const center = attach.clone().lerp(tip, 0.33 + floret * 0.22);
       center.z += (floret % 2 ? -1 : 1) * 0.034;
       bloom(center, 0.066 + random() * 0.046, fork * 0.91 + floret * 1.64);
@@ -1819,7 +1834,7 @@ function pineCrownAtlas(T, random) {
   texture.anisotropy = 4;
   return texture;
 }
-function meadowGeometry(T, random, woodland = false) {
+function meadowGeometry(T, random, woodland = false, mobile = false) {
   const positions = [], colors = [], indices = [];
   const base = new T.Color(woodland ? 0x566146 : 0x775f42);
   const middle = new T.Color(woodland ? 0xa6b56f : 0xb9a975);
@@ -1830,19 +1845,20 @@ function meadowGeometry(T, random, woodland = false) {
     colors.push(tint.r, tint.g, tint.b);
     return positions.length / 3 - 1;
   }
-  for (let i = 0; i < (woodland ? 7 : 8); i++) {
+  const segments = mobile ? 2 : 3;
+  for (let i = 0; i < (mobile ? 5 : woodland ? 7 : 8); i++) {
     const theta = i * goldenAngle + random() * 0.39;
     const dx = Math.cos(theta), dz = Math.sin(theta);
     const height = 0.34 + random() * 0.58;
     const spread = 0.17 + random() * 0.34;
     const width = woodland ? .006 + random() * .010 : .011 + random() * .013;
     const stripe = [];
-    for (let section = 0; section < 4; section++) {
-      const t = section / 3;
+    for (let section = 0; section <= segments; section++) {
+      const t = section / segments;
       const x = dx * (0.035 + spread * t * t) + t * t * 0.16;
       const z = dz * (0.035 + spread * t * t);
       const w = width * (0.78 + 0.37 * Math.sin(t * Math.PI) - 0.73 * t);
-      const tint = section === 0 ? base : section < 3 ? middle : tip;
+      const tint = section === 0 ? base : section < segments ? middle : tip;
       const rise = height * t * (woodland ? 1 - t * t * .21 : 1);
       stripe.push(vertex(x - dz * w, rise, z + dx * w, tint),
         vertex(x + dz * w, rise, z - dx * w, tint));
@@ -1878,12 +1894,12 @@ function meadowGeometry(T, random, woodland = false) {
   return geometry;
 }
 
-function fineGrassGeometry(T, random, bladeCount = 64, tier = "close") {
+function fineGrassGeometry(T, random, bladeCount, tier, mobile = false) {
   const positions = [], normals = [], colors = [], indices = [];
   const rootColor = new T.Color("#4e7242");
   const midColor = new T.Color("#70a352");
-  const tipColor = new T.Color("#a8d26e");
-  const warmTip = new T.Color("#c6de7e");
+  const tipColor = new T.Color(mobile ? "#92ac61" : "#a8d26e");
+  const warmTip = new T.Color(mobile ? "#aab871" : "#c6de7e");
   const tint = new T.Color();
   function addVertex(x, y, z, nx, ny, nz, col) {
     positions.push(x, y, z);
@@ -1891,8 +1907,8 @@ function fineGrassGeometry(T, random, bladeCount = 64, tier = "close") {
     colors.push(col.r, col.g, col.b);
     return positions.length / 3 - 1;
   }
-  // 3 arched segments for close/mid clumps give silky, lush, non-spiky meadow blades
-  const segs = tier === "far" ? 2 : 3;
+  // One bend and a tapered tip keep mobile blades curved with three triangles.
+  const segs = mobile || tier === "far" ? 2 : 3;
   const maxR = tier === "close" ? 0.42 : tier === "mid" ? 0.58 : 0.78;
   for (let i = 0; i < bladeCount; i++) {
     const rDist = Math.sqrt((i + 0.3) / bladeCount) * maxR;
@@ -1908,10 +1924,10 @@ function fineGrassGeometry(T, random, bladeCount = 64, tier = "close") {
       : hTier === 1 ? (0.32 + random() * 0.18)
       : (0.44 + random() * 0.22);
     const lean = height * (0.48 + random() * 0.52);
-    const baseW = tier === "close"
+    const baseW = (mobile ? 1.17 : 1) * (tier === "close"
       ? (0.019 + random() * 0.013)
       : tier === "mid" ? (0.024 + random() * 0.014)
-      : (0.032 + random() * 0.016);
+      : (0.032 + random() * 0.016));
     const shadeVar = 0.88 + random() * 0.24;
     const warmMix = random() * 0.42;
     const ring = [];
@@ -1946,7 +1962,7 @@ function fineGrassGeometry(T, random, bladeCount = 64, tier = "close") {
   return geometry;
 }
 
-function meadowDaisiesGeometry(T, random) {
+function meadowDaisiesGeometry(T, random, flowerCount) {
   const positions = [], normals = [], colors = [], indices = [];
   const stemBase = new T.Color("#2f5f34");
   const stemTop = new T.Color("#528e48");
@@ -1959,7 +1975,7 @@ function meadowDaisiesGeometry(T, random) {
     colors.push(col.r, col.g, col.b);
     return positions.length / 3 - 1;
   }
-  for (let f = 0; f < 5; f++) {
+  for (let f = 0; f < flowerCount; f++) {
     const a = f * goldenAngle + random() * 0.8;
     const dist = 0.06 + random() * 0.34;
     const bx = Math.cos(a) * dist, bz = Math.sin(a) * dist;

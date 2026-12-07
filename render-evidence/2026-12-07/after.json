@@ -1,0 +1,1717 @@
+{
+  "viewport": [
+    844,
+    390,
+    3
+  ],
+  "measures": {
+    "lake-balanced": {
+      "pose": {
+        "x": 6.1,
+        "z": 93.2,
+        "yaw": 1.56,
+        "speed": 0,
+        "fov": 68,
+        "bob": 0,
+        "sprint": false,
+        "wind": 0,
+        "observation": {
+          "id": "",
+          "progress": 0
+        },
+        "eye": 1.65,
+        "pitch": -0.09,
+        "gesture": null,
+        "feetY": 0.47,
+        "grounded": true,
+        "walkable": true
+      },
+      "stats": {
+        "deferredReady": true,
+        "deferredPending": 0,
+        "calls": 255,
+        "drawCalls": 255,
+        "triangles": 714489,
+        "activePointLights": 2,
+        "virtualLights": 27,
+        "currentDpr": 1.35,
+        "zoneStates": {
+          "north-camp": "LOD2",
+          "bridge-corridor": "LOD2",
+          "bamboo-gorge": "LOD1",
+          "moon-lake": "LOD0"
+        },
+        "frameMsEma": 36.32802314595645,
+        "geometries": 544,
+        "textures": 56,
+        "quality": "balanced",
+        "region": "south",
+        "autoTier": 1,
+        "activeTier": 1,
+        "deviceProfile": {
+          "initialTier": 1,
+          "isLowEnd": false,
+          "isSoftwareGL": false,
+          "isWeakGpu": false,
+          "shadowSize": 1024,
+          "maxAnisotropy": 4,
+          "msaaSamples": 2,
+          "maxDpr": 1.25,
+          "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Laptop GPU (0x00002860) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        "shaderDetail": 0.48,
+        "castShadow": true,
+        "atmosphere": "day",
+        "cinemaPreset": "classic-jiangnan",
+        "weather": "sunny",
+        "season": "winter",
+        "pixelRatio": 1.35,
+        "heldInstrument": {
+          "visible": false,
+          "type": "kalimba",
+          "activeKeys": []
+        },
+        "surfaceState": {
+          "wetness": 0,
+          "frost": 0
+        },
+        "residentRoutines": {
+          "turtle": {
+            "mode": "sunny",
+            "x": 9.103716605270147,
+            "z": -9.932657839384987,
+            "moving": true,
+            "anchor": [
+              9.103716605270147,
+              3.442268618919875,
+              -9.932657839384987
+            ],
+            "sculptedParts": 21,
+            "eyelid": 1
+          },
+          "fox": {
+            "mode": "sunny",
+            "x": 35.014840643892164,
+            "z": -32.232657839384984,
+            "moving": true,
+            "anchor": [
+              35.014840643892164,
+              17.555007932011936,
+              -32.232657839384984
+            ],
+            "sculptedParts": 23,
+            "eyelid": 1
+          },
+          "otter": {
+            "mode": "sunny",
+            "x": -9.55985017074563,
+            "z": -20.764365609014334,
+            "moving": false,
+            "anchor": [
+              -9.55985017074563,
+              2.20129971246749,
+              -20.764365609014334
+            ],
+            "sculptedParts": 26,
+            "eyelid": 1
+          }
+        },
+        "campfire": {
+          "strength": 0,
+          "flameShader": false,
+          "embers": 0,
+          "drawn": false
+        },
+        "warmTeapot": false,
+        "easelCard": {
+          "id": "",
+          "title": "",
+          "source": "procedural",
+          "standCardIds": [
+            "l6-01",
+            "l5-01",
+            "l4-01",
+            "l3-01",
+            "l2-01"
+          ],
+          "standCardSources": [
+            "procedural",
+            "procedural",
+            "procedural",
+            "procedural",
+            "procedural"
+          ]
+        },
+        "garden": {
+          "lanterns": [
+            true,
+            true,
+            true
+          ],
+          "pouring": false
+        },
+        "conchGlow": false,
+        "meteors": 0,
+        "dandelions": {
+          "spawned": 0,
+          "active": 0
+        },
+        "msaa": 0,
+        "fastPath": true,
+        "renderPixels": 599114,
+        "mushroomLights": 0,
+        "mushroomFireflies": false,
+        "skyLanterns": [],
+        "inEchoCave": false,
+        "secretRealm": null,
+        "startupTiming": {
+          "stage1Ms": 4625,
+          "stage2Ms": 1672.2999999970198
+        },
+        "navTarget": null,
+        "acousticZone": "open",
+        "focusMode": {
+          "active": false,
+          "preset": null,
+          "minutes": null,
+          "throttledFps": null
+        },
+        "focusRenderedFrames": 0,
+        "conchPlaying": false,
+        "music": {
+          "enabled": true,
+          "mode": "idle",
+          "trackId": null,
+          "title": null
+        }
+      },
+      "capture": {
+        "state": "complete",
+        "framesSeen": 180,
+        "framesSampled": 180,
+        "realmFramesSampled": 0,
+        "sampleEvery": 1,
+        "gpuTimerAvailable": true,
+        "pendingGpuQueries": 0,
+        "droppedGpuSpans": 0,
+        "disjointEvents": 0,
+        "frameIntervalMs": {
+          "samples": 180,
+          "mean": 36.36,
+          "p50": 36.30000000000291,
+          "p95": 36.70000000000073,
+          "p99": 36.900000000001455,
+          "max": 37,
+          "total": 6544.799999999999
+        },
+        "renderCpuMs": {
+          "samples": 180,
+          "mean": 8.120555555240976,
+          "p50": 7.899999998509884,
+          "p95": 13.699999995529652,
+          "p99": 16.399999998509884,
+          "max": 17.200000002980232,
+          "total": 1461.6999999433756
+        },
+        "renderGpuMs": {
+          "samples": 180,
+          "mean": 6.449430755555554,
+          "p50": 6.290432,
+          "p95": 11.17696,
+          "p99": 11.968512,
+          "max": 13.729792,
+          "total": 1160.8975359999997
+        },
+        "tickCpuMs": {
+          "samples": 180,
+          "mean": 8.68333333287802,
+          "p50": 8.399999998509884,
+          "p95": 14.199999995529652,
+          "p99": 17.799999997019768,
+          "max": 18.5,
+          "total": 1562.9999999180436
+        },
+        "programs": 149,
+        "drawCalls": {
+          "samples": 180,
+          "mean": 259.46666666666664,
+          "p50": 255,
+          "p95": 255,
+          "p99": 456,
+          "max": 456,
+          "total": 46704
+        },
+        "triangles": {
+          "samples": 180,
+          "mean": 728421.3555555556,
+          "p50": 714489,
+          "p95": 714489,
+          "p99": 1341445,
+          "max": 1341445,
+          "total": 131115844
+        },
+        "passes": {
+          "main": {
+            "runs": 180,
+            "cpuMs": {
+              "samples": 180,
+              "mean": 6.473333333267106,
+              "p50": 6,
+              "p95": 12.100000001490116,
+              "p99": 14.899999998509884,
+              "max": 15.700000002980232,
+              "total": 1165.199999988079
+            },
+            "gpuMs": {
+              "samples": 180,
+              "mean": 6.354460444444443,
+              "p50": 6.17984,
+              "p95": 11.060224,
+              "p99": 11.968512,
+              "max": 13.729792,
+              "total": 1143.8028799999997
+            },
+            "gpuMeanPerSampledFrameMs": 6.354460444444443,
+            "drawCalls": {
+              "samples": 180,
+              "mean": 255,
+              "p50": 255,
+              "p95": 255,
+              "p99": 255,
+              "max": 255,
+              "total": 45900
+            },
+            "triangles": {
+              "samples": 180,
+              "mean": 714489,
+              "p50": 714489,
+              "p95": 714489,
+              "p99": 714489,
+              "max": 714489,
+              "total": 128608020
+            }
+          },
+          "reflection": {
+            "runs": 0,
+            "cpuMs": null,
+            "gpuMs": null,
+            "gpuMeanPerSampledFrameMs": null,
+            "drawCalls": null,
+            "triangles": null
+          },
+          "shadow": {
+            "runs": 4,
+            "cpuMs": {
+              "samples": 4,
+              "mean": 3.550000002607703,
+              "p50": 2.7000000029802322,
+              "p95": 5.600000001490116,
+              "p99": 5.600000001490116,
+              "max": 5.600000001490116,
+              "total": 14.200000010430813
+            },
+            "gpuMs": {
+              "samples": 4,
+              "mean": 4.273664,
+              "p50": 3.838976,
+              "p95": 6.815744,
+              "p99": 6.815744,
+              "max": 6.815744,
+              "total": 17.094656
+            },
+            "gpuMeanPerSampledFrameMs": 0.09497031111111111,
+            "drawCalls": {
+              "samples": 4,
+              "mean": 201,
+              "p50": 201,
+              "p95": 201,
+              "p99": 201,
+              "max": 201,
+              "total": 804
+            },
+            "triangles": {
+              "samples": 4,
+              "mean": 626956,
+              "p50": 626956,
+              "p95": 626956,
+              "p99": 626956,
+              "max": 626956,
+              "total": 2507824
+            }
+          },
+          "gtao": {
+            "runs": 0,
+            "cpuMs": null,
+            "gpuMs": null,
+            "gpuMeanPerSampledFrameMs": null,
+            "drawCalls": null,
+            "triangles": null
+          },
+          "post": {
+            "runs": 0,
+            "cpuMs": null,
+            "gpuMs": null,
+            "gpuMeanPerSampledFrameMs": null,
+            "drawCalls": null,
+            "triangles": null
+          },
+          "foreground": {
+            "runs": 0,
+            "cpuMs": null,
+            "gpuMs": null,
+            "gpuMeanPerSampledFrameMs": null,
+            "drawCalls": null,
+            "triangles": null
+          }
+        }
+      }
+    },
+    "lake-high": {
+      "pose": {
+        "x": 6.1,
+        "z": 93.2,
+        "yaw": 1.56,
+        "speed": 0,
+        "fov": 68,
+        "bob": 0,
+        "sprint": false,
+        "wind": 0,
+        "observation": {
+          "id": "",
+          "progress": 0
+        },
+        "eye": 1.65,
+        "pitch": -0.09,
+        "gesture": null,
+        "feetY": 0.47,
+        "grounded": true,
+        "walkable": true
+      },
+      "stats": {
+        "deferredReady": true,
+        "deferredPending": 0,
+        "calls": 258,
+        "drawCalls": 258,
+        "triangles": 735195,
+        "activePointLights": 2,
+        "virtualLights": 27,
+        "currentDpr": 1.75,
+        "zoneStates": {
+          "north-camp": "LOD2",
+          "bridge-corridor": "LOD2",
+          "bamboo-gorge": "LOD1",
+          "moon-lake": "LOD0"
+        },
+        "frameMsEma": 36.36202527064845,
+        "geometries": 544,
+        "textures": 56,
+        "quality": "high",
+        "region": "south",
+        "autoTier": 1,
+        "activeTier": 0,
+        "deviceProfile": {
+          "initialTier": 1,
+          "isLowEnd": false,
+          "isSoftwareGL": false,
+          "isWeakGpu": false,
+          "shadowSize": 1024,
+          "maxAnisotropy": 4,
+          "msaaSamples": 2,
+          "maxDpr": 1.25,
+          "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Laptop GPU (0x00002860) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        "shaderDetail": 0.85,
+        "castShadow": true,
+        "atmosphere": "day",
+        "cinemaPreset": "classic-jiangnan",
+        "weather": "sunny",
+        "season": "winter",
+        "pixelRatio": 1.75,
+        "heldInstrument": {
+          "visible": false,
+          "type": "kalimba",
+          "activeKeys": []
+        },
+        "surfaceState": {
+          "wetness": 0,
+          "frost": 0
+        },
+        "residentRoutines": {
+          "turtle": {
+            "mode": "sunny",
+            "x": 9.10038251530016,
+            "z": -9.927913172889236,
+            "moving": true,
+            "anchor": [
+              9.10038251530016,
+              3.4452554136909788,
+              -9.927913172889236
+            ],
+            "sculptedParts": 21,
+            "eyelid": 1
+          },
+          "fox": {
+            "mode": "sunny",
+            "x": 35.01150655392217,
+            "z": -32.227913172889245,
+            "moving": true,
+            "anchor": [
+              35.01150655392217,
+              17.54701171136497,
+              -32.227913172889245
+            ],
+            "sculptedParts": 23,
+            "eyelid": 1
+          },
+          "otter": {
+            "mode": "sunny",
+            "x": -9.556387846546034,
+            "z": -20.76718676206586,
+            "moving": true,
+            "anchor": [
+              -9.556387846546034,
+              2.206706104427581,
+              -20.76718676206586
+            ],
+            "sculptedParts": 26,
+            "eyelid": 1
+          }
+        },
+        "campfire": {
+          "strength": 0,
+          "flameShader": false,
+          "embers": 0,
+          "drawn": false
+        },
+        "warmTeapot": false,
+        "easelCard": {
+          "id": "",
+          "title": "",
+          "source": "procedural",
+          "standCardIds": [
+            "l6-01",
+            "l5-01",
+            "l4-01",
+            "l3-01",
+            "l2-01"
+          ],
+          "standCardSources": [
+            "procedural",
+            "procedural",
+            "procedural",
+            "procedural",
+            "procedural"
+          ]
+        },
+        "garden": {
+          "lanterns": [
+            true,
+            true,
+            true
+          ],
+          "pouring": false
+        },
+        "conchGlow": false,
+        "meteors": 0,
+        "dandelions": {
+          "spawned": 0,
+          "active": 0
+        },
+        "msaa": 0,
+        "fastPath": true,
+        "renderPixels": 1007314,
+        "mushroomLights": 0,
+        "mushroomFireflies": false,
+        "skyLanterns": [],
+        "inEchoCave": false,
+        "secretRealm": null,
+        "startupTiming": {
+          "stage1Ms": 4360,
+          "stage2Ms": 1616.7000000029802
+        },
+        "navTarget": null,
+        "acousticZone": "open",
+        "focusMode": {
+          "active": false,
+          "preset": null,
+          "minutes": null,
+          "throttledFps": null
+        },
+        "focusRenderedFrames": 0,
+        "conchPlaying": false,
+        "music": {
+          "enabled": true,
+          "mode": "idle",
+          "trackId": null,
+          "title": null
+        }
+      },
+      "capture": {
+        "state": "complete",
+        "framesSeen": 180,
+        "framesSampled": 180,
+        "realmFramesSampled": 0,
+        "sampleEvery": 1,
+        "gpuTimerAvailable": true,
+        "pendingGpuQueries": 0,
+        "droppedGpuSpans": 0,
+        "disjointEvents": 0,
+        "frameIntervalMs": {
+          "samples": 180,
+          "mean": 36.357777777777784,
+          "p50": 36.30000000000291,
+          "p95": 36.70000000000073,
+          "p99": 37.20000000000073,
+          "max": 37.20000000000073,
+          "total": 6544.4000000000015
+        },
+        "renderCpuMs": {
+          "samples": 180,
+          "mean": 8.23555555563006,
+          "p50": 8.200000002980232,
+          "p95": 14.399999998509884,
+          "p99": 20,
+          "max": 20.100000001490116,
+          "total": 1482.400000013411
+        },
+        "renderGpuMs": {
+          "samples": 180,
+          "mean": 7.428716088888892,
+          "p50": 6.810624,
+          "p95": 13.632512,
+          "p99": 16.736256,
+          "max": 20.460544,
+          "total": 1337.1688960000006
+        },
+        "tickCpuMs": {
+          "samples": 180,
+          "mean": 8.79944444489148,
+          "p50": 8.799999997019768,
+          "p95": 14.900000005960464,
+          "p99": 20.80000000447035,
+          "max": 20.899999998509884,
+          "total": 1583.9000000804663
+        },
+        "programs": 158,
+        "drawCalls": {
+          "samples": 180,
+          "mean": 261.35,
+          "p50": 258,
+          "p95": 258,
+          "p99": 459,
+          "max": 459,
+          "total": 47043
+        },
+        "triangles": {
+          "samples": 180,
+          "mean": 745644.2666666667,
+          "p50": 735195,
+          "p95": 735195,
+          "p99": 1362151,
+          "max": 1362151,
+          "total": 134215968
+        },
+        "passes": {
+          "main": {
+            "runs": 180,
+            "cpuMs": {
+              "samples": 180,
+              "mean": 6.598333333391282,
+              "p50": 6.5999999940395355,
+              "p95": 12.5,
+              "p99": 16.5,
+              "max": 18.100000001490116,
+              "total": 1187.7000000104308
+            },
+            "gpuMs": {
+              "samples": 180,
+              "mean": 7.349242311111113,
+              "p50": 6.787072,
+              "p95": 13.074432,
+              "p99": 16.238592,
+              "max": 16.736256,
+              "total": 1322.8636160000003
+            },
+            "gpuMeanPerSampledFrameMs": 7.349242311111113,
+            "drawCalls": {
+              "samples": 180,
+              "mean": 258,
+              "p50": 258,
+              "p95": 258,
+              "p99": 258,
+              "max": 258,
+              "total": 46440
+            },
+            "triangles": {
+              "samples": 180,
+              "mean": 735195,
+              "p50": 735195,
+              "p95": 735195,
+              "p99": 735195,
+              "max": 735195,
+              "total": 132335100
+            }
+          },
+          "reflection": {
+            "runs": 0,
+            "cpuMs": null,
+            "gpuMs": null,
+            "gpuMeanPerSampledFrameMs": null,
+            "drawCalls": null,
+            "triangles": null
+          },
+          "shadow": {
+            "runs": 3,
+            "cpuMs": {
+              "samples": 3,
+              "mean": 4.300000001986821,
+              "p50": 2.2000000029802322,
+              "p95": 9.200000002980232,
+              "p99": 9.200000002980232,
+              "max": 9.200000002980232,
+              "total": 12.900000005960464
+            },
+            "gpuMs": {
+              "samples": 3,
+              "mean": 4.768426666666667,
+              "p50": 3.156992,
+              "p95": 8.337408,
+              "p99": 8.337408,
+              "max": 8.337408,
+              "total": 14.30528
+            },
+            "gpuMeanPerSampledFrameMs": 0.07947377777777778,
+            "drawCalls": {
+              "samples": 3,
+              "mean": 201,
+              "p50": 201,
+              "p95": 201,
+              "p99": 201,
+              "max": 201,
+              "total": 603
+            },
+            "triangles": {
+              "samples": 3,
+              "mean": 626956,
+              "p50": 626956,
+              "p95": 626956,
+              "p99": 626956,
+              "max": 626956,
+              "total": 1880868
+            }
+          },
+          "gtao": {
+            "runs": 0,
+            "cpuMs": null,
+            "gpuMs": null,
+            "gpuMeanPerSampledFrameMs": null,
+            "drawCalls": null,
+            "triangles": null
+          },
+          "post": {
+            "runs": 0,
+            "cpuMs": null,
+            "gpuMs": null,
+            "gpuMeanPerSampledFrameMs": null,
+            "drawCalls": null,
+            "triangles": null
+          },
+          "foreground": {
+            "runs": 0,
+            "cpuMs": null,
+            "gpuMs": null,
+            "gpuMeanPerSampledFrameMs": null,
+            "drawCalls": null,
+            "triangles": null
+          }
+        }
+      }
+    },
+    "camp-balanced": {
+      "pose": {
+        "x": -27.5,
+        "z": 31,
+        "yaw": -2.12,
+        "speed": 0,
+        "fov": 68,
+        "bob": 0,
+        "sprint": false,
+        "wind": 0,
+        "observation": {
+          "id": "",
+          "progress": 0
+        },
+        "eye": 1.65,
+        "pitch": -0.11,
+        "gesture": null,
+        "feetY": 2.704030190968788,
+        "grounded": true,
+        "walkable": true
+      },
+      "stats": {
+        "deferredReady": true,
+        "deferredPending": 0,
+        "calls": 266,
+        "drawCalls": 266,
+        "triangles": 723154,
+        "activePointLights": 2,
+        "virtualLights": 18,
+        "currentDpr": 1.35,
+        "zoneStates": {
+          "north-camp": "LOD0",
+          "bridge-corridor": "LOD2",
+          "bamboo-gorge": "LOD2",
+          "moon-lake": "LOD2"
+        },
+        "frameMsEma": 36.37341422099515,
+        "geometries": 453,
+        "textures": 53,
+        "quality": "balanced",
+        "region": "north",
+        "autoTier": 1,
+        "activeTier": 1,
+        "deviceProfile": {
+          "initialTier": 1,
+          "isLowEnd": false,
+          "isSoftwareGL": false,
+          "isWeakGpu": false,
+          "shadowSize": 1024,
+          "maxAnisotropy": 4,
+          "msaaSamples": 2,
+          "maxDpr": 1.25,
+          "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Laptop GPU (0x00002860) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        "shaderDetail": 0.48,
+        "castShadow": true,
+        "atmosphere": "day",
+        "cinemaPreset": "classic-jiangnan",
+        "weather": "rain",
+        "season": "winter",
+        "pixelRatio": 1.35,
+        "heldInstrument": {
+          "visible": false,
+          "type": "kalimba",
+          "activeKeys": []
+        },
+        "surfaceState": {
+          "wetness": 1,
+          "frost": 0
+        },
+        "residentRoutines": {
+          "turtle": {
+            "mode": "rain",
+            "x": 10.638875961377995,
+            "z": -11.35,
+            "moving": false,
+            "anchor": [
+              10.638875961377995,
+              4.392532379332916,
+              -11.35
+            ],
+            "sculptedParts": 21,
+            "eyelid": 1
+          },
+          "fox": {
+            "mode": "rain",
+            "x": 31.8,
+            "z": -32.75,
+            "moving": false,
+            "anchor": [
+              31.8,
+              16.94288411403712,
+              -32.75
+            ],
+            "sculptedParts": 23,
+            "eyelid": 1
+          },
+          "otter": {
+            "mode": "rain",
+            "x": -11.175207963626859,
+            "z": -20.099999999999998,
+            "moving": false,
+            "anchor": [
+              -11.175207963626859,
+              2.5457258154695106,
+              -20.099999999999998
+            ],
+            "sculptedParts": 26,
+            "eyelid": 1
+          }
+        },
+        "campfire": {
+          "strength": 0,
+          "flameShader": false,
+          "embers": 0,
+          "drawn": false
+        },
+        "warmTeapot": false,
+        "easelCard": {
+          "id": "",
+          "title": "",
+          "source": "procedural",
+          "standCardIds": [
+            "l6-01",
+            "l5-01",
+            "l4-01",
+            "l3-01",
+            "l2-01"
+          ],
+          "standCardSources": [
+            "procedural",
+            "procedural",
+            "procedural",
+            "procedural",
+            "procedural"
+          ]
+        },
+        "garden": {
+          "lanterns": [
+            false,
+            false,
+            false
+          ],
+          "pouring": true
+        },
+        "conchGlow": false,
+        "meteors": 0,
+        "dandelions": {
+          "spawned": 0,
+          "active": 0
+        },
+        "msaa": 0,
+        "fastPath": true,
+        "renderPixels": 599114,
+        "mushroomLights": 0,
+        "mushroomFireflies": false,
+        "skyLanterns": [],
+        "inEchoCave": false,
+        "secretRealm": null,
+        "startupTiming": {
+          "stage1Ms": 4701.20000000298,
+          "stage2Ms": 1652.5
+        },
+        "navTarget": null,
+        "acousticZone": "open",
+        "focusMode": {
+          "active": false,
+          "preset": null,
+          "minutes": null,
+          "throttledFps": null
+        },
+        "focusRenderedFrames": 0,
+        "conchPlaying": false,
+        "music": {
+          "enabled": true,
+          "mode": "idle",
+          "trackId": null,
+          "title": null
+        }
+      },
+      "capture": {
+        "state": "complete",
+        "framesSeen": 180,
+        "framesSampled": 180,
+        "realmFramesSampled": 0,
+        "sampleEvery": 1,
+        "gpuTimerAvailable": true,
+        "pendingGpuQueries": 0,
+        "droppedGpuSpans": 0,
+        "disjointEvents": 0,
+        "frameIntervalMs": {
+          "samples": 180,
+          "mean": 36.35944444444445,
+          "p50": 36.39999999999782,
+          "p95": 36.70000000000073,
+          "p99": 37.19999999999891,
+          "max": 37.20000000000073,
+          "total": 6544.700000000001
+        },
+        "renderCpuMs": {
+          "samples": 180,
+          "mean": 8.484444444336825,
+          "p50": 8.299999997019768,
+          "p95": 15.700000002980232,
+          "p99": 19,
+          "max": 20.299999997019768,
+          "total": 1527.1999999806285
+        },
+        "renderGpuMs": {
+          "samples": 180,
+          "mean": 7.935038577777777,
+          "p50": 7.5264,
+          "p95": 14.708736,
+          "p99": 17.429504,
+          "max": 17.458176,
+          "total": 1428.306944
+        },
+        "tickCpuMs": {
+          "samples": 180,
+          "mean": 9.059444444585179,
+          "p50": 8.800000004470348,
+          "p95": 16.700000002980232,
+          "p99": 19.5,
+          "max": 21.100000001490116,
+          "total": 1630.700000025332
+        },
+        "programs": 141,
+        "drawCalls": {
+          "samples": 180,
+          "mean": 271.6277777777778,
+          "p50": 266,
+          "p95": 274,
+          "p99": 464,
+          "max": 473,
+          "total": 48893
+        },
+        "triangles": {
+          "samples": 180,
+          "mean": 732705.3333333334,
+          "p50": 722762,
+          "p95": 729938,
+          "p99": 1120232,
+          "max": 1128188,
+          "total": 131886960
+        },
+        "passes": {
+          "main": {
+            "runs": 180,
+            "cpuMs": {
+              "samples": 180,
+              "mean": 7.216666666418314,
+              "p50": 6.899999998509884,
+              "p95": 14.399999998509884,
+              "p99": 17.899999998509884,
+              "max": 18.299999997019768,
+              "total": 1298.9999999552965
+            },
+            "gpuMs": {
+              "samples": 180,
+              "mean": 7.888822044444445,
+              "p50": 7.379968,
+              "p95": 14.708736,
+              "p99": 17.429504,
+              "max": 17.458176,
+              "total": 1419.9879680000001
+            },
+            "gpuMeanPerSampledFrameMs": 7.888822044444445,
+            "drawCalls": {
+              "samples": 180,
+              "mean": 267.22777777777776,
+              "p50": 266,
+              "p95": 274,
+              "p99": 275,
+              "max": 275,
+              "total": 48101
+            },
+            "triangles": {
+              "samples": 180,
+              "mean": 723872.6666666666,
+              "p50": 722762,
+              "p95": 729938,
+              "p99": 730718,
+              "max": 730718,
+              "total": 130297080
+            }
+          },
+          "reflection": {
+            "runs": 0,
+            "cpuMs": null,
+            "gpuMs": null,
+            "gpuMeanPerSampledFrameMs": null,
+            "drawCalls": null,
+            "triangles": null
+          },
+          "shadow": {
+            "runs": 4,
+            "cpuMs": {
+              "samples": 4,
+              "mean": 2.425000000745058,
+              "p50": 2.100000001490116,
+              "p95": 4.100000001490116,
+              "p99": 4.100000001490116,
+              "max": 4.100000001490116,
+              "total": 9.700000002980232
+            },
+            "gpuMs": {
+              "samples": 4,
+              "mean": 2.079744,
+              "p50": 2.445312,
+              "p95": 2.987008,
+              "p99": 2.987008,
+              "max": 2.987008,
+              "total": 8.318976
+            },
+            "gpuMeanPerSampledFrameMs": 0.04621653333333333,
+            "drawCalls": {
+              "samples": 4,
+              "mean": 198,
+              "p50": 198,
+              "p95": 198,
+              "p99": 198,
+              "max": 198,
+              "total": 792
+            },
+            "triangles": {
+              "samples": 4,
+              "mean": 397470,
+              "p50": 397470,
+              "p95": 397470,
+              "p99": 397470,
+              "max": 397470,
+              "total": 1589880
+            }
+          },
+          "gtao": {
+            "runs": 0,
+            "cpuMs": null,
+            "gpuMs": null,
+            "gpuMeanPerSampledFrameMs": null,
+            "drawCalls": null,
+            "triangles": null
+          },
+          "post": {
+            "runs": 0,
+            "cpuMs": null,
+            "gpuMs": null,
+            "gpuMeanPerSampledFrameMs": null,
+            "drawCalls": null,
+            "triangles": null
+          },
+          "foreground": {
+            "runs": 0,
+            "cpuMs": null,
+            "gpuMs": null,
+            "gpuMeanPerSampledFrameMs": null,
+            "drawCalls": null,
+            "triangles": null
+          }
+        }
+      }
+    },
+    "camp-high": {
+      "pose": {
+        "x": -27.5,
+        "z": 31,
+        "yaw": -2.12,
+        "speed": 0,
+        "fov": 68,
+        "bob": 0,
+        "sprint": false,
+        "wind": 0,
+        "observation": {
+          "id": "",
+          "progress": 0
+        },
+        "eye": 1.65,
+        "pitch": -0.11,
+        "gesture": null,
+        "feetY": 2.704030190968788,
+        "grounded": true,
+        "walkable": true
+      },
+      "stats": {
+        "deferredReady": true,
+        "deferredPending": 0,
+        "calls": 267,
+        "drawCalls": 267,
+        "triangles": 724988,
+        "activePointLights": 2,
+        "virtualLights": 18,
+        "currentDpr": 1.75,
+        "zoneStates": {
+          "north-camp": "LOD0",
+          "bridge-corridor": "LOD2",
+          "bamboo-gorge": "LOD2",
+          "moon-lake": "LOD2"
+        },
+        "frameMsEma": 36.39366036202201,
+        "geometries": 453,
+        "textures": 53,
+        "quality": "high",
+        "region": "north",
+        "autoTier": 1,
+        "activeTier": 0,
+        "deviceProfile": {
+          "initialTier": 1,
+          "isLowEnd": false,
+          "isSoftwareGL": false,
+          "isWeakGpu": false,
+          "shadowSize": 1024,
+          "maxAnisotropy": 4,
+          "msaaSamples": 2,
+          "maxDpr": 1.25,
+          "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Laptop GPU (0x00002860) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        },
+        "shaderDetail": 0.85,
+        "castShadow": true,
+        "atmosphere": "day",
+        "cinemaPreset": "classic-jiangnan",
+        "weather": "rain",
+        "season": "winter",
+        "pixelRatio": 1.75,
+        "heldInstrument": {
+          "visible": false,
+          "type": "kalimba",
+          "activeKeys": []
+        },
+        "surfaceState": {
+          "wetness": 1,
+          "frost": 0
+        },
+        "residentRoutines": {
+          "turtle": {
+            "mode": "rain",
+            "x": 10.638875961377995,
+            "z": -11.35,
+            "moving": false,
+            "anchor": [
+              10.638875961377995,
+              4.392532379332916,
+              -11.35
+            ],
+            "sculptedParts": 21,
+            "eyelid": 1
+          },
+          "fox": {
+            "mode": "rain",
+            "x": 31.8,
+            "z": -32.75,
+            "moving": false,
+            "anchor": [
+              31.8,
+              16.94288411403712,
+              -32.75
+            ],
+            "sculptedParts": 23,
+            "eyelid": 1
+          },
+          "otter": {
+            "mode": "rain",
+            "x": -11.175207963626859,
+            "z": -20.099999999999998,
+            "moving": false,
+            "anchor": [
+              -11.175207963626859,
+              2.5457258154695106,
+              -20.099999999999998
+            ],
+            "sculptedParts": 26,
+            "eyelid": 1
+          }
+        },
+        "campfire": {
+          "strength": 0,
+          "flameShader": false,
+          "embers": 0,
+          "drawn": false
+        },
+        "warmTeapot": false,
+        "easelCard": {
+          "id": "",
+          "title": "",
+          "source": "procedural",
+          "standCardIds": [
+            "l6-01",
+            "l5-01",
+            "l4-01",
+            "l3-01",
+            "l2-01"
+          ],
+          "standCardSources": [
+            "procedural",
+            "procedural",
+            "procedural",
+            "procedural",
+            "procedural"
+          ]
+        },
+        "garden": {
+          "lanterns": [
+            false,
+            false,
+            false
+          ],
+          "pouring": true
+        },
+        "conchGlow": false,
+        "meteors": 0,
+        "dandelions": {
+          "spawned": 0,
+          "active": 0
+        },
+        "msaa": 0,
+        "fastPath": true,
+        "renderPixels": 1007314,
+        "mushroomLights": 0,
+        "mushroomFireflies": false,
+        "skyLanterns": [],
+        "inEchoCave": false,
+        "secretRealm": null,
+        "startupTiming": {
+          "stage1Ms": 4690.79999999702,
+          "stage2Ms": 1712.9000000059605
+        },
+        "navTarget": null,
+        "acousticZone": "open",
+        "focusMode": {
+          "active": false,
+          "preset": null,
+          "minutes": null,
+          "throttledFps": null
+        },
+        "focusRenderedFrames": 0,
+        "conchPlaying": false,
+        "music": {
+          "enabled": true,
+          "mode": "idle",
+          "trackId": null,
+          "title": null
+        }
+      },
+      "capture": {
+        "state": "complete",
+        "framesSeen": 180,
+        "framesSampled": 180,
+        "realmFramesSampled": 0,
+        "sampleEvery": 1,
+        "gpuTimerAvailable": true,
+        "pendingGpuQueries": 0,
+        "droppedGpuSpans": 0,
+        "disjointEvents": 0,
+        "frameIntervalMs": {
+          "samples": 180,
+          "mean": 36.359444444444435,
+          "p50": 36.399999999999636,
+          "p95": 36.70000000000073,
+          "p99": 37,
+          "max": 37.099999999998545,
+          "total": 6544.699999999999
+        },
+        "renderCpuMs": {
+          "samples": 180,
+          "mean": 8.387777778092358,
+          "p50": 8,
+          "p95": 14.799999997019768,
+          "p99": 21.19999999552965,
+          "max": 23,
+          "total": 1509.8000000566244
+        },
+        "renderGpuMs": {
+          "samples": 180,
+          "mean": 8.203428977777776,
+          "p50": 7.737344,
+          "p95": 15.532032000000001,
+          "p99": 18.569216,
+          "max": 18.683904,
+          "total": 1476.6172159999996
+        },
+        "tickCpuMs": {
+          "samples": 180,
+          "mean": 8.963333333325055,
+          "p50": 8.600000001490116,
+          "p95": 15.799999997019768,
+          "p99": 22.100000001490116,
+          "max": 23.600000001490116,
+          "total": 1613.3999999985099
+        },
+        "programs": 141,
+        "drawCalls": {
+          "samples": 180,
+          "mean": 272.24444444444447,
+          "p50": 267,
+          "p95": 275,
+          "p99": 465,
+          "max": 465,
+          "total": 49004
+        },
+        "triangles": {
+          "samples": 180,
+          "mean": 734542.7111111111,
+          "p50": 724932,
+          "p95": 732108,
+          "p99": 1122402,
+          "max": 1122626,
+          "total": 132217688
+        },
+        "passes": {
+          "main": {
+            "runs": 180,
+            "cpuMs": {
+              "samples": 180,
+              "mean": 7.080000000240075,
+              "p50": 6.899999998509884,
+              "p95": 13.300000004470348,
+              "p99": 15.699999995529652,
+              "max": 21.100000001490116,
+              "total": 1274.4000000432134
+            },
+            "gpuMs": {
+              "samples": 180,
+              "mean": 8.083279644444442,
+              "p50": 7.655424,
+              "p95": 13.580288,
+              "p99": 18.307072,
+              "max": 18.683904,
+              "total": 1454.9903359999994
+            },
+            "gpuMeanPerSampledFrameMs": 8.083279644444442,
+            "drawCalls": {
+              "samples": 180,
+              "mean": 267.84444444444443,
+              "p50": 267,
+              "p95": 274,
+              "p99": 275,
+              "max": 275,
+              "total": 48212
+            },
+            "triangles": {
+              "samples": 180,
+              "mean": 725710.0444444445,
+              "p50": 724932,
+              "p95": 731148,
+              "p99": 732108,
+              "max": 732108,
+              "total": 130627808
+            }
+          },
+          "reflection": {
+            "runs": 0,
+            "cpuMs": null,
+            "gpuMs": null,
+            "gpuMeanPerSampledFrameMs": null,
+            "drawCalls": null,
+            "triangles": null
+          },
+          "shadow": {
+            "runs": 4,
+            "cpuMs": {
+              "samples": 4,
+              "mean": 4.524999996647239,
+              "p50": 2.100000001490116,
+              "p95": 7.5999999940395355,
+              "p99": 7.5999999940395355,
+              "max": 7.5999999940395355,
+              "total": 18.099999986588955
+            },
+            "gpuMs": {
+              "samples": 4,
+              "mean": 5.40672,
+              "p50": 3.94752,
+              "p95": 7.33696,
+              "p99": 7.33696,
+              "max": 7.33696,
+              "total": 21.62688
+            },
+            "gpuMeanPerSampledFrameMs": 0.12014933333333333,
+            "drawCalls": {
+              "samples": 4,
+              "mean": 198,
+              "p50": 198,
+              "p95": 198,
+              "p99": 198,
+              "max": 198,
+              "total": 792
+            },
+            "triangles": {
+              "samples": 4,
+              "mean": 397470,
+              "p50": 397470,
+              "p95": 397470,
+              "p99": 397470,
+              "max": 397470,
+              "total": 1589880
+            }
+          },
+          "gtao": {
+            "runs": 0,
+            "cpuMs": null,
+            "gpuMs": null,
+            "gpuMeanPerSampledFrameMs": null,
+            "drawCalls": null,
+            "triangles": null
+          },
+          "post": {
+            "runs": 0,
+            "cpuMs": null,
+            "gpuMs": null,
+            "gpuMeanPerSampledFrameMs": null,
+            "drawCalls": null,
+            "triangles": null
+          },
+          "foreground": {
+            "runs": 0,
+            "cpuMs": null,
+            "gpuMs": null,
+            "gpuMeanPerSampledFrameMs": null,
+            "drawCalls": null,
+            "triangles": null
+          }
+        }
+      }
+    },
+    "filter-0": {
+      "label": "原景",
+      "active": "classic-jiangnan",
+      "direct": true
+    },
+    "filter-1": {
+      "label": "江南青绿",
+      "active": "classic-jiangnan",
+      "direct": false
+    },
+    "filter-2": {
+      "label": "柯达晨雾",
+      "active": "kodak-portra",
+      "direct": false
+    },
+    "filter-3": {
+      "label": "富士翠谷",
+      "active": "fujifilm-velvia",
+      "direct": false
+    },
+    "filter-4": {
+      "label": "哈苏自然",
+      "active": "hasselblad-natural",
+      "direct": false
+    },
+    "filter-5": {
+      "label": "电影暮色",
+      "active": "cinestill-dusk",
+      "direct": false
+    },
+    "filter-6": {
+      "label": "徕卡水墨",
+      "active": "leica-ink",
+      "direct": false
+    },
+    "filter-reset": true,
+    "filters-balanced": [
+      {
+        "active": "classic-jiangnan",
+        "direct": false
+      },
+      {
+        "active": "kodak-portra",
+        "direct": false
+      },
+      {
+        "active": "fujifilm-velvia",
+        "direct": false
+      },
+      {
+        "active": "hasselblad-natural",
+        "direct": false
+      },
+      {
+        "active": "cinestill-dusk",
+        "direct": false
+      },
+      {
+        "active": "leica-ink",
+        "direct": false
+      }
+    ]
+  },
+  "messages": [
+    {
+      "type": "warning",
+      "args": [
+        "sigmaRadians, 0.055, is too large and will clip, as it requested 27 samples when the maximum is set to 20"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "sigmaRadians, 0.055, is too large and will clip, as it requested 27 samples when the maximum is set to 20"
+      ]
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "warning",
+      "args": [
+        "RGBELoader has been deprecated. Please use HDRLoader instead."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "sigmaRadians, 0.055, is too large and will clip, as it requested 27 samples when the maximum is set to 20"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "sigmaRadians, 0.055, is too large and will clip, as it requested 27 samples when the maximum is set to 20"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "sigmaRadians, 0.055, is too large and will clip, as it requested 27 samples when the maximum is set to 20"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "sigmaRadians, 0.055, is too large and will clip, as it requested 27 samples when the maximum is set to 20"
+      ]
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "warning",
+      "args": [
+        "RGBELoader has been deprecated. Please use HDRLoader instead."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "sigmaRadians, 0.055, is too large and will clip, as it requested 27 samples when the maximum is set to 20"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "sigmaRadians, 0.055, is too large and will clip, as it requested 27 samples when the maximum is set to 20"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "sigmaRadians, 0.055, is too large and will clip, as it requested 27 samples when the maximum is set to 20"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "sigmaRadians, 0.055, is too large and will clip, as it requested 27 samples when the maximum is set to 20"
+      ]
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "warning",
+      "args": [
+        "RGBELoader has been deprecated. Please use HDRLoader instead."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "sigmaRadians, 0.055, is too large and will clip, as it requested 27 samples when the maximum is set to 20"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "sigmaRadians, 0.055, is too large and will clip, as it requested 27 samples when the maximum is set to 20"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "sigmaRadians, 0.055, is too large and will clip, as it requested 27 samples when the maximum is set to 20"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "sigmaRadians, 0.055, is too large and will clip, as it requested 27 samples when the maximum is set to 20"
+      ]
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (File not found)"
+    },
+    {
+      "type": "warning",
+      "args": [
+        "RGBELoader has been deprecated. Please use HDRLoader instead."
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "sigmaRadians, 0.055, is too large and will clip, as it requested 27 samples when the maximum is set to 20"
+      ]
+    },
+    {
+      "type": "warning",
+      "args": [
+        "sigmaRadians, 0.055, is too large and will clip, as it requested 27 samples when the maximum is set to 20"
+      ]
+    }
+  ]
+}

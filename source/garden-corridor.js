@@ -2,6 +2,7 @@
 import { clamp, riverHalfWidth, riverX, rng, southPaths, walkHeight } from "./terrain.js";
 import { matte, part, sculpture, stroke, turned } from "./sculpt-kit.js";
 import { mergeRigidParts } from "./static-meshes.js";
+import { smoothRockVertexNormals } from "./pbr-surface-loader.js";
 
 const trail = southPaths[0];
 const portalZ = 43, bambooStart = 44, bambooEnd = 74;
@@ -181,7 +182,7 @@ function addPortal(group, block, palette, colliders) {
   return gate;
 }
 
-function addFence(group, palette, random, colliders) {
+function addFence(group, palette, random, colliders, mobile) {
   // Split-bamboo laths pass in front of alternate uprights, then behind the next.
   const count = 158, first = 45, last = 73;
   const posts = Array.from({ length: count + 1 }, (_, i) => {
@@ -205,12 +206,13 @@ function addFence(group, palette, random, colliders) {
       const points = run.map(([x, y, z], j) => [
         x + ((row + i + j) % 2 ? .030 : -.030), y + .10 + row * .052, z,
       ]);
-      stroke(group, row % 4 === 0 ? palette.binding : palette.reed, points, .017, (run.length - 1) * 4, 5);
+      stroke(group, row % 4 === 0 ? palette.binding : palette.reed, points, .017,
+        (run.length - 1) * (mobile ? 2 : 4), mobile ? 4 : 5);
     }
   }
 }
 
-function leavesAlong(positions, colors, curve, levels, spread, count, random) {
+function leavesAlong(positions, colors, curve, levels, spread, count, random, mobile) {
   const green = new T.Color();
   const twig = new T.Color("#606e3c");
   const tau = Math.PI * 2;
@@ -239,18 +241,19 @@ function leavesAlong(positions, colors, curve, levels, spread, count, random) {
         const right = mid.clone().addScaledVector(cross, -blade * .105);
         mid.y += blade * .09;
         green.setHSL(.252 + random() * .095, .38 + random() * .28, .19 + random() * .21);
-        triangle(positions, colors, base.toArray(), mid.toArray(), left.toArray(), green);
-        triangle(positions, colors, mid.toArray(), tip.toArray(), left.toArray(), green);
+        triangle(positions, colors, base.toArray(), mobile ? tip.toArray() : mid.toArray(), left.toArray(), green);
+        if (!mobile) triangle(positions, colors, mid.toArray(), tip.toArray(), left.toArray(), green);
         green.multiplyScalar(.70);
-        triangle(positions, colors, base.toArray(), right.toArray(), mid.toArray(), green);
-        triangle(positions, colors, mid.toArray(), right.toArray(), tip.toArray(), green);
+        triangle(positions, colors, base.toArray(), right.toArray(), mobile ? tip.toArray() : mid.toArray(), green);
+        if (!mobile) triangle(positions, colors, mid.toArray(), right.toArray(), tip.toArray(), green);
       }
     }
   }
 }
 
-function* addBamboo(group, palette, tracked, random) {
-  const ring = new T.CylinderGeometry(1, 1, 1, 7);
+function* addBamboo(group, palette, tracked, random, mobile) {
+  const span = mobile ? 8 : 18, sides = mobile ? 5 : 7;
+  const ring = new T.CylinderGeometry(1, 1, 1, sides);
   tracked.add(ring);
   const up = new T.Vector3(0, 1, 0);
   for (let patch = bambooStart; patch < bambooEnd; patch += 3) {
@@ -265,13 +268,13 @@ function* addBamboo(group, palette, tracked, random) {
       const drift = (random() - .5) * .8;
       const curve = new T.CatmullRomCurve3([0, .29, .60, .82, 1].map(k => foot.clone().add(
         new T.Vector3(-side * reach * k ** 2.45, height * k, drift * k ** 1.4))));
-      const geometry = new T.TubeGeometry(curve, 18, radius, 7, false);
+      const geometry = new T.TubeGeometry(curve, span, radius, sides, false);
       const vertices = geometry.attributes.position;
-      for (let row = 0; row <= 18; row++) {
-        const center = curve.getPointAt(row / 18);
-        const taper = 1 - .77 * (row / 18) ** 1.2;
-        for (let j = 0; j <= 7; j++) {
-          const i = row * 8 + j;
+      for (let row = 0; row <= span; row++) {
+        const center = curve.getPointAt(row / span);
+        const taper = 1 - .77 * (row / span) ** 1.2;
+        for (let j = 0; j <= sides; j++) {
+          const i = row * (sides + 1) + j;
           vertices.setXYZ(i, T.MathUtils.lerp(center.x, vertices.getX(i), taper),
             T.MathUtils.lerp(center.y, vertices.getY(i), taper), T.MathUtils.lerp(center.z, vertices.getZ(i), taper));
         }
@@ -284,7 +287,7 @@ function* addBamboo(group, palette, tracked, random) {
         node.quaternion.setFromUnitVectors(up, curve.getTangentAt(k).normalize());
       }
       const levels = screen ? [.27, .43, .62, .79, .96] : [.35, .56, .71, .84, .98];
-      leavesAlong(positions, colors, curve, levels, screen ? .59 : .89, screen ? 10 : 6, random);
+      leavesAlong(positions, colors, curve, levels, screen ? .59 : .89, screen ? 10 : 6, random, mobile);
     };
     for (const side of [-1, 1]) {
       for (let i = 0; i < 8; i++) {
@@ -400,10 +403,10 @@ function addGorge(group, material, colliders, random) {
       colliders.push([x, z, radius]);
     }
   }
-  solid(group, coloredGeometry(positions, colors), material, 0, 0, 0);
+  solid(group, smoothRockVertexNormals(coloredGeometry(positions, colors), true), material, 0, 0, 0);
 }
 
-export function addGardenCorridor(scene, surfaces, materials, colliders, registerLamp, tracked, reducedMotion) {
+export function addGardenCorridor(scene, surfaces, materials, colliders, registerLamp, tracked, reducedMotion, mobile) {
   const root = new T.Group();
   root.name = "West-bank bamboo path and limestone gorge";
   scene.add(root);
@@ -417,7 +420,7 @@ export function addGardenCorridor(scene, surfaces, materials, colliders, registe
     }),
     moss: matte("#596449", { vertexColors: true }),
     ground: matte("#ffffff", { vertexColors: true }),
-    cliff: matte("#ffffff", { vertexColors: true, side: T.DoubleSide }),
+    cliff: surfaces.cliffMaterial,
     culm: matte("#3a683e", { roughness: .62 }),
     culmLight: matte("#618853", { roughness: .69 }),
     node: matte("#80985b"),
@@ -437,12 +440,12 @@ export function addGardenCorridor(scene, surfaces, materials, colliders, registe
   const random = rng(807316);
   addPaving(root, palette.ground, random);
   finish(addPortal(root, block, palette, colliders), tracked);
-  addFence(root, palette, random, colliders);
+  addFence(root, palette, random, colliders, mobile);
   finish(root, tracked);
 
   const bamboo = new T.Group(), gorge = new T.Group();
   root.add(bamboo, gorge);
-  const stands = [], patches = addBamboo(bamboo, palette, tracked, random);
+  const stands = [], patches = addBamboo(bamboo, palette, tracked, random, mobile);
   let glow = .08;
   return {
     bambooSlices: Array.from({ length: Math.ceil((bambooEnd - bambooStart) / 3) },

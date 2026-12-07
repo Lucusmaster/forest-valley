@@ -1,20 +1,17 @@
 import { waterLevel } from "./terrain.js";
 import { RealtimePlanarWaterRig } from "./genshin-water-reflection.js";
 
-// True 60Hz real-time, zero-lag, layer-isolated planar water reflection (REFLECTION_LAYER = 5).
-// Renders ONLY major landmarks (pavilion, terrain, sky, large trees, lanterns) into a 0.5x
-// UnsignedByteType 0x MSAA target with shadows disabled (~0.8ms on iGPUs, 0 edge artifacts).
+// The desktop mirror redraws only landmarks on the dedicated reflection layer.
 export function createCreekReflection(renderer, mobile) {
+  if (mobile) return null;
   const rig = new RealtimePlanarWaterRig(renderer, {
     waterLevel,
-    resolutionScale: mobile ? 0.38 : 0.5,
-    maxDimension: mobile ? 480 : 768,
-    reflectionFar: mobile ? 140 : 165,
+    resolutionScale: 0.5,
+    maxDimension: 768,
+    reflectionFar: 165,
   });
   const ready = { value: 0 };
   let enabled = true;
-  let cadenceMs = 0;
-  let lastRenderMs = -Infinity;
 
   return {
     texture: rig.texture,
@@ -22,13 +19,7 @@ export function createCreekReflection(renderer, mobile) {
     ready,
     setEnabled(flag) {
       enabled = Boolean(flag);
-      if (!enabled) {
-        ready.value = 0;
-        lastRenderMs = -Infinity;
-      }
-    },
-    setCadence(intervalSec = 0) {
-      cadenceMs = Math.max(0, Number(intervalSec) || 0) * 1000;
+      if (!enabled) ready.value = 0;
     },
     setSkipMeshes() {},
     addSkipMeshes() {},
@@ -41,13 +32,7 @@ export function createCreekReflection(renderer, mobile) {
         ready.value = 0;
         return;
       }
-      const now = typeof performance !== "undefined" ? performance.now() : 0;
-      if (cadenceMs > 0 && ready.value > 0 && now - lastRenderMs < cadenceMs) {
-        return;
-      }
-      const rendered = rig.render(scene, camera, water, profile);
-      if (rendered) lastRenderMs = now;
-      ready.value = rendered ? 1 : 0;
+      ready.value = rig.render(scene, camera, water, profile) ? 1 : 0;
     },
     dispose() {
       rig.dispose();

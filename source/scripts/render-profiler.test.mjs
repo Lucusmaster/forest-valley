@@ -72,6 +72,7 @@ test("profile separates nested shadow work and reads GPU timers only when ready"
   assert.equal(result.state, "complete");
   assert.equal(result.tickCpuMs.mean, 10);
   assert.equal(result.passes.main.gpuMs.mean, 6);
+  assert.equal(result.renderGpuMs.p50, 10);
   assert.equal(result.passes.main.drawCalls.mean, 2);
   assert.equal(result.passes.shadow.gpuMs.mean, 3);
   assert.equal(result.passes.shadow.triangles.mean, 24);
@@ -92,6 +93,7 @@ test("disjoint GPU samples are discarded while CPU and draw counters remain usab
   assert.equal(result.disjointEvents, 1);
   assert.equal(result.realmFramesSampled, 1);
   assert.equal(result.passes.gtao.gpuMs, null);
+  assert.equal(result.renderGpuMs, null);
   assert.equal(result.passes.gtao.cpuMs.mean, 3);
 });
 
@@ -111,5 +113,6 @@ test("unsupported GPU timer still records CPU passes and respects finite samplin
   assert.equal(result.gpuTimerAvailable, false);
   assert.equal(result.framesSampled, 2);
   assert.equal(result.passes.reflection.gpuMs, null);
+  assert.equal(result.renderGpuMs, null);
   assert.equal(result.passes.reflection.cpuMs.mean, 2);
 });

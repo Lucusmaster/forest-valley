@@ -45,16 +45,18 @@ export class InstancedFrustumCompactor {
     this._sphere = new T.Sphere(new T.Vector3(), boundingRadius);
     this._lastCamPos = new T.Vector3(Infinity, Infinity, Infinity);
     this._lastCamQuat = new T.Quaternion();
+    this._lastProjection = new T.Matrix4();
   }
 
   /** Re-compact visible instances only when camera moved >0.25m or rotated >2 deg */
   update(camera, force = false) {
     const moved = camera.position.distanceToSquared(this._lastCamPos) > 0.0625;
     const rotated = Math.abs(camera.quaternion.dot(this._lastCamQuat)) < 0.9994;
-    if (!force && !moved && !rotated) return this.mesh.count;
+    if (!force && !moved && !rotated && this._lastProjection.equals(camera.projectionMatrix)) return this.mesh.count;
 
     this._lastCamPos.copy(camera.position);
     this._lastCamQuat.copy(camera.quaternion);
+    this._lastProjection.copy(camera.projectionMatrix);
     this._projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this._frustum.setFromProjectionMatrix(this._projScreen);
 

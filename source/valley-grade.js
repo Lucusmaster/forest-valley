@@ -30,7 +30,7 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
   const hdr = renderer.extensions.has("EXT_color_buffer_float");
   const type = hdr ? HalfFloatType : UnsignedByteType;
   const gtaoEnabled = !mobile;
-  const depthTexture = new DepthTexture(1, 1, UnsignedIntType);
+  const depthTexture = mobile ? null : new DepthTexture(1, 1, UnsignedIntType);
   const sceneFrame = new WebGLRenderTarget(1, 1, {
     type,
     samples: 0,
@@ -49,7 +49,8 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
   const pixel = new Vector2();
   const halfPixel = new Vector2();
   let bloomEnabled = true;
-  let fastPath = false;
+  let fastPath = mobile;
+  let cinemaActive = false;
   let qualityScale = 1.0;
   let lastWidth = 1;
   let lastHeight = 1;
@@ -130,21 +131,46 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
   }
 
   return {
-    render(profile) {
+    render(profile, photoCapture = false) {
       const previous = renderer.getRenderTarget();
       const autoClear = renderer.autoClear;
       const autoReset = renderer.info.autoReset;
+      const photoOnly = mobile && fastPath && (cinemaActive || photoCapture);
+      const direct = fastPath && !photoOnly;
       try {
+        if (photoOnly) {
+          // One HDR colour buffer keeps the filmic shoulder and halation samples
+          // intact. The photography pass uses the native exploration resolution.
+          sceneFrame.setSize(renderer.domElement.width, renderer.domElement.height);
+        }
         if (autoReset) renderer.info.reset();
         renderer.info.autoReset = false;
         renderer.autoClear = true;
         profile?.beginPass("main");
-        renderer.setRenderTarget(fastPath ? null : sceneFrame);
+        renderer.setRenderTarget(direct ? null : sceneFrame);
         renderer.render(scene, camera);
         profile?.endPass();
-        if (fastPath) return;
+        if (direct) return;
 
         renderer.autoClear = false;
+        const now = performance.now();
+        const dt = lastRenderNow > 0 && now > lastRenderNow
+          ? Math.min(0.05, (now - lastRenderNow) / 1000)
+          : 0.016;
+        lastRenderNow = now;
+        elapsedTime += dt;
+        const clock = atmosphereUniforms?.uSkyTime?.value ?? elapsedTime;
+        const exposure = Math.max(0.6, Math.min(1.6, renderer.toneMappingExposure || 1.05));
+        cinemaGrading.material.uniforms.uInputExposure.value = photoOnly ? exposure : 1;
+        cinemaGrading.update(dt, clock);
+        if (photoOnly) {
+          profile?.beginPass("post");
+          cinemaGrading.material.uniforms.tDiffuse.value = sceneFrame.texture;
+          cinemaGrading.material.uniforms.uResolution.value.set(sceneFrame.width, sceneFrame.height);
+          draw(cinemaGrading.material, null);
+          return;
+        }
+
         if (gtaoEnabled && gtaoPass && gtaoFrame && sceneFrame.depthTexture) {
           gtaoPass.uniforms.tDepth.value = sceneFrame.depthTexture;
           gtaoPass.uniforms.uCameraNear.value = camera.near;
@@ -179,31 +205,24 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
           composite.uniforms.uBloomStrength.value = 0.0;
         }
 
-        const now = typeof performance !== "undefined" ? performance.now() : 0;
-        const dt = lastRenderNow > 0 && now > lastRenderNow
-          ? Math.min(0.05, (now - lastRenderNow) / 1000)
-          : 0.016;
-        lastRenderNow = now;
-        elapsedTime += dt;
-        const clock = atmosphereUniforms?.uSkyTime?.value ?? elapsedTime;
         composite.uniforms.tScene.value = sceneFrame.texture;
         composite.uniforms.tDepth.value = sceneFrame.depthTexture || whiteFallback;
         composite.uniforms.uCameraNear.value = camera.near;
         composite.uniforms.uCameraFar.value = camera.far;
         composite.uniforms.uTime.value = clock;
         composite.uniforms.uRainIntensity.value = atmosphereUniforms?.uRainStrength?.value ?? 0.0;
-        composite.uniforms.uExposure.value = Math.max(0.6, Math.min(1.6, renderer.toneMappingExposure || 1.05));
+        composite.uniforms.uExposure.value = exposure;
         draw(composite, compositeFrame);
 
         cinemaGrading.material.uniforms.tDiffuse.value = compositeFrame.texture;
         cinemaGrading.material.uniforms.uResolution.value.set(compositeFrame.width, compositeFrame.height);
-        cinemaGrading.update(dt, clock);
         draw(cinemaGrading.material, null);
       } finally {
         profile?.endPass();
         renderer.autoClear = autoClear;
         renderer.info.autoReset = autoReset;
         renderer.setRenderTarget(previous);
+        if (photoOnly && !cinemaActive) sceneFrame.dispose();
       }
     },
 
@@ -243,7 +262,14 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
     },
 
     setCinemaPreset(presetId, options) {
-      return cinemaGrading.setPreset(presetId, options);
+      if (presetId === null) {
+        if (mobile && fastPath && cinemaActive) sceneFrame.dispose();
+        cinemaActive = false;
+        return cinemaGrading.setPreset("classic-jiangnan", { instant: true });
+      }
+      if (!cinemaGrading.setPreset(presetId, options)) return false;
+      cinemaActive = true;
+      return true;
     },
 
     getCinemaPreset() {
@@ -254,7 +280,7 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
 
     getTargetStats: () => ({
       msaa: 0,
-      fastPath,
+      fastPath: fastPath && !(mobile && cinemaActive),
       renderPixels: fastPath
         ? renderer.domElement.width * renderer.domElement.height
         : sceneFrame.width * sceneFrame.height,
@@ -263,7 +289,7 @@ export function createValleyGrade(renderer, scene, camera, mobile, atmosphereUni
 
     dispose() {
       sceneFrame.dispose();
-      depthTexture.dispose();
+      depthTexture?.dispose();
       gtaoFrame?.dispose();
       gtaoPass?.dispose();
       glow.dispose();

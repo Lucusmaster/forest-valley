@@ -76,6 +76,14 @@ export const PHOTOREAL_PRESET_OVERRIDES = {
   },
 };
 
+// Weather clear-sky weight drives the key-to-fill ratio on the forward path.
+export const MOBILE_RELIGHTING = {
+  sunBoost: 0.10,
+  hemiReduction: 0.26,
+  bounceReduction: 0.34,
+  fogReduction: 0.20,
+};
+
 /** Merge photoreal overrides onto an existing atmosphere preset object */
 export function applyPhotorealAtmosphere(basePresets) {
   const merged = {};
