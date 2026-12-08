@@ -20,7 +20,7 @@ import { StaticShadowAmortizer, prewarmValleyPipelines } from "./genshin-post-pi
 import { GenshinDrsGovernor } from "./genshin-camera-and-drs.js";
 import { OpenWorldChunkStreamer, applyChunkTierToSceneNode, createCrossCardTreeImpostor } from "./genshin-world-streaming.js";
 import { applyGenshinRainWetness } from "./genshin-visual-enhancers.js";
-import { markForWaterReflection } from "./genshin-water-reflection.js";
+import { markForWaterReflection, REFLECTION_LAYER, RealtimePlanarWaterRig } from "./genshin-water-reflection.js";
 import { addLanternBottle } from "./lantern-bottle.js";
 import { addResidents } from "./residents.js";
 import { addSecretRealms } from "./secret-realms.js";
@@ -34,6 +34,7 @@ import { addGardenReturn } from "./garden-return.js";
 import { addSoundConches } from "./sound-conch.js";
 import { isNewYearWindow } from "./valley-date.js";
 import { addFishing } from "./fishing-scene.js";
+import { createSceneCameraRaycast } from "./third-person-camera.js";
 import horizonURL from "./gouache-sky.webp";
 import atlasURL from "./foliage-atlas.webp";
 import mossURL from "./moss.webp";
@@ -227,6 +228,42 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   horizon.colorSpace = T.SRGBColorSpace;
   tracked.add(horizon);
   const mirror = createCreekReflection(renderer, mobile);
+  let avatarMirror;
+  const avatarMirrorClear = new T.Color();
+  function renderRealmAvatarReflection(profile) {
+    const waterMesh = secretRealm.reflectionWater;
+    const u = waterMesh.material.uniforms;
+    u.uAvatarReflectionReady.value = 0;
+    if (camera.position.y <= waterMesh.position.y) return;
+    const visible = socialWorld?.avatar.drawReflection(() => {
+      avatarMirror ??= new RealtimePlanarWaterRig(renderer, {
+        resolutionScale: .33, maxDimension: 320, reflectionFar: 42,
+      });
+      const background = scene.background, clearAlpha = renderer.getClearAlpha();
+      renderer.getClearColor(avatarMirrorClear);
+      const lights = new Map();
+      for (const light of [...scene.children, ...secretRealm.group.children]) {
+        if (!light.isLight) continue;
+        lights.set(light, light.layers.mask);
+        light.layers.enable(REFLECTION_LAYER);
+      }
+      scene.background = null;
+      renderer.setClearColor(0, 0);
+      try {
+        avatarMirror.waterLevel = waterMesh.position.y;
+        return avatarMirror.render(scene, camera, waterMesh, profile);
+      } finally {
+        scene.background = background;
+        renderer.setClearColor(avatarMirrorClear, clearAlpha);
+        for (const [light, mask] of lights) light.layers.mask = mask;
+      }
+    });
+    if (visible) {
+      u.uAvatarReflection.value = avatarMirror.texture;
+      u.uAvatarReflectionMatrix.value = avatarMirror.textureMatrix;
+      u.uAvatarReflectionReady.value = 1;
+    }
+  }
   const surfaces = createSurfaceKit(
     T,
     {
@@ -280,6 +317,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   );
   // Fill only the pixels left by opaque geometry on the mobile forward path.
   if (mobile) sky.renderOrder = 1;
+  sky.userData.isSky = true;
   scene.add(sky);
   markForWaterReflection(sky, false);
   const atlas = textureLoader.load(
@@ -1954,7 +1992,10 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
           root.visible = false;
         }
       }
-      try { grade.render(profile, captureInProgress); }
+      try {
+        renderRealmAvatarReflection(profile);
+        grade.render(profile, captureInProgress);
+      }
       finally {
         for (let i = first; i < maskedValleyRoots.length; i++) maskedValleyRoots[i].visible = true;
         maskedValleyRoots.length = first;
@@ -1984,6 +2025,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
       h = holder.clientHeight || innerHeight;
     renderer.setSize(w, h, false);
     mirror?.resize(w, h);
+    avatarMirror?.resize(w, h);
     grade.resize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -2001,6 +2043,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     held.hide();
     tracked.forEach((o) => o.dispose());
     mirror?.dispose();
+    avatarMirror?.dispose();
     grade.dispose();
     lightPool.dispose();
     valleyEnv.dispose();
@@ -2031,8 +2074,13 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     if (streamer.isActiveForUpdate("moon-lake")) lakeMaples?.update(dt, wind, sky);
   }
   collectResources();
+  const raycastCamera = createSceneCameraRaycast(scene, () => [
+    camera,
+    socialWorld?.avatar?.root,
+  ]);
   resize();
   return {
+    raycastCamera,
     get secretRealm() { return secretRealm; },
     loadSecretRealm,
     async mountMultiplayer(game) {

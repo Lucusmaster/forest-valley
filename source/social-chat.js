@@ -610,13 +610,12 @@ export function mountValleySocial(game, world) {
       if (!down && code === "KeyC" && chargingAt !== null) { event.preventDefault(); endCall(); return true; }
       if (!down || !active() || event.ctrlKey || event.metaKey || event.altKey) return false;
       if (code === "Enter" && event.target?.closest?.("button")) return false;
-      if (!["Enter", "KeyC", "KeyL", "KeyV"].includes(code)) return false;
+      if (!["Enter", "KeyC", "KeyL"].includes(code)) return false;
       event.preventDefault();
       if (event.repeat) return true;
       if (code === "Enter") openInput();
       if (code === "KeyC") beginCall();
       if (code === "KeyL") lamp.toggle(lanternAuto());
-      if (code === "KeyV") { avatar.triggerWave(); lamp.raise(); room.event("wave"); }
       return true;
     },
     matchTraveler() {
@@ -655,17 +654,30 @@ export function mountValleySocial(game, world) {
       const y = ritual === "sky-lantern" ? game.walkHeight(skyLanternPoint.x, skyLanternPoint.z) : game.walkHeight(x, z);
       room.event("ritual", { ritual, x, y, z, ...extra });
     },
+    syncFirstPerson(isFirstPerson) {
+      if (isFirstPerson) avatar.setFirstPerson(true);
+      else avatar.setFirstPerson(false);
+    },
     update(time, dt, speed, captured) {
       updateSeat();
       room.tick();
       const now = Date.now(), local = state(), camera = game.scene.camera;
-      const cinema = !!point(), offset = cinema ? 0 : .34;
-      avatar.setFirstPersonVisibility(cinema ? "world" : captured ? "hidden" : "first-person-lower");
-      avatar.root.position.set(local.x + Math.sin(local.yaw) * offset, local.y, local.z + Math.cos(local.yaw) * offset);
-      avatar.root.rotation.y = local.yaw;
-      avatar.update(dt, { ...local, pitch: camera.rotation.x, speed, reducedMotion: game.reduceMotion.matches });
+      const cinema = !!point();
+      const thirdPerson = Boolean(game.isThirdPerson?.()) && !cinema;
+      const offset = cinema || thirdPerson ? 0 : .34;
+      if (cinema || thirdPerson) {
+        avatar.setFirstPerson(false);
+      } else if (captured) {
+        avatar.setFirstPersonVisibility("hidden");
+      } else {
+        avatar.setFirstPerson(true);
+      }
+      const displayYaw = thirdPerson && Number.isFinite(game.avatarYaw) ? game.avatarYaw : local.yaw;
+      avatar.root.position.set(local.x + Math.sin(displayYaw) * offset, local.y, local.z + Math.cos(displayYaw) * offset);
+      avatar.root.rotation.y = displayYaw;
+      avatar.update(dt, { ...local, yaw: displayYaw, pitch: camera.rotation.x, speed, reducedMotion: game.reduceMotion.matches });
       lamp.update(time, dt, { auto: lanternAuto(), speed, reduced: game.reduceMotion.matches,
-        blocked: captured || game.instrument.active || game.cardPicker.active ? "foreground" : !game.running || cinema || game.dialog.open || !form.hidden });
+        blocked: captured || thirdPerson || game.instrument.active || game.cardPicker.active ? "foreground" : !game.running || cinema || game.dialog.open || !form.hidden });
       remote.update(now, dt, camera.position, { dark: night() || game.inWaterfallRealm(), reducedMotion: game.reduceMotion.matches, realmId: local.realmId });
       catches.update(time, game.reduceMotion.matches);
       if (now - lastUi >= 32) {

@@ -224,7 +224,7 @@ export class ValleyInstrument {
     }
     if (event.target.tagName === "INPUT" && event.code !== "Escape") return false;
     if (event.ctrlKey || event.metaKey || event.altKey) return false;
-    if (down && event.code === "KeyV" && (!this.active || this.prefs.keymap !== "qaz" || !event.shiftKey)) {
+    if (down && event.code === "KeyN" && (!this.active || this.prefs.keymap !== "qaz" || !event.shiftKey)) {
       if (!event.repeat) this.setActive(!this.active);
       return true;
     }

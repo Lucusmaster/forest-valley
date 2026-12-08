@@ -797,7 +797,7 @@ export function createSecretRealmSystem({
       if (playerPos.distanceTo(m.pivot.position) <= 3.2) return "[E] 旋转古石镜（+15°）调整光束";
     }
     if (!store.state.sealsUnlocked.eastTide && !carryingEastCore && playerPos.distanceTo(eastCoreMesh.position) <= 2.8) {
-      return "[E] 拾取湖底光核";
+      return "[F] 拾取 湖底光核";
     }
     if (!store.state.sealsUnlocked.northEcho && playerPos.distanceTo(focalRingPos) <= 3.6) {
       return Date.now() < echoPrimedUntil
@@ -817,6 +817,7 @@ export function createSecretRealmSystem({
 
   return {
     group: realmGroup,
+    reflectionWater: lakeMesh,
     setModels,
     store,
     hud,
@@ -847,7 +848,7 @@ export function createSecretRealmSystem({
         }
       }
       if (!store.state.sealsUnlocked.eastTide && !carryingEastCore && playerPos.distanceTo(eastCoreMesh.position) <= 2.8) {
-        return { label: "拾取湖底光核", anchor: [eastCoreMesh.position.x, eastCoreMesh.position.y + 0.8, eastCoreMesh.position.z] };
+        return { kind: "pickup", label: "拾取 湖底光核", anchor: [eastCoreMesh.position.x, eastCoreMesh.position.y + 0.8, eastCoreMesh.position.z] };
       }
       if (!store.state.sealsUnlocked.northEcho && playerPos.distanceTo(focalRingPos) <= 3.6) {
         const primed = Date.now() < echoPrimedUntil;

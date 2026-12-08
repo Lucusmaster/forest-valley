@@ -50,6 +50,7 @@ import { JamClockSync } from "./jam-sync.js";
 import { waterfallVeil } from "./secret-realms.js";
 import { SmartIdleFramePacer } from "./perf-level3-instancing.js";
 import { WaterSwimController } from "./water-swim-controller.js";
+import { ThirdPersonCameraController } from "./third-person-camera.js";
 
 const waterfallRealm = {
   id: "waterfall_secret", name: "沉星镜渊",
@@ -85,6 +86,10 @@ export class ValleyGame {
     this.framePacer = new SmartIdleFramePacer({ idleAfterSec: 4.0, idleIntervalMs: 33.3 });
     this.framePacer.markActivity(performance.now());
     this.swimCtrl = new WaterSwimController();
+    this.cameraCtrl = new ThirdPersonCameraController({ initialMode: "first-person" });
+    this.avatarYaw = 0;
+    this.nearestInteractable = null;
+    this.nearestPickup = null;
     this.jamSync = new JamClockSync();
     this.realmPosition = new Vector3();
     this.realmEvents = new Map();
@@ -156,12 +161,22 @@ export class ValleyGame {
       triggerThunder: (azimuth = 0) => this.scene.triggerThunder(this.time, azimuth),
       setQuality: (mode) => this.scene.setQuality(mode),
       getPlayerState: () => ({
-        x: this.x, z: this.z, yaw: this.yaw, speed: this.speed, fov: this.scene.camera.fov,
+        x: this.x, z: this.z, yaw: this.yaw, avatarYaw: this.avatarYaw, speed: this.speed, fov: this.scene.camera.fov,
         bob: this.bob, sprint: this.stickSprint, wind: this.sprintWind,
         observation: this.scene.getObservationState(),
         eye: this.eye, pitch: this.scene.camera.rotation.x, gesture: this.gesture?.kind ?? null,
         feetY:this.feetY, grounded:this.grounded, walkable:this.fits(this.x,this.z),
+        cameraMode: this.cameraCtrl.mode,
       }),
+      getCameraState: () => this.cameraCtrl.getState(),
+      setCameraMode: (mode) => this.setCameraMode(mode),
+      toggleCameraView: () => this.toggleCameraView(),
+      adjustCameraZoom: (deltaY) => this.adjustCameraZoom(deltaY),
+      getInteractionState: () => ({
+        interactable: this.nearestInteractable ? { id: this.nearestInteractable.id, label: this.nearestInteractable.label } : null,
+        pickup: this.nearestPickup ? { id: this.nearestPickup.id, label: this.nearestPickup.label } : null,
+      }),
+      foragePoints: () => this.scene.forageCamp?.points ?? [],
       socialState: () => this.social && ({ id: this.social.room.peerId, peers: [...this.social.room.peers.values()].map(peer => peer.state),
         relations: [...this.social.chat.relations], avatarMode: this.social.avatar.visibilityMode,
         seatId: this.sitting ? this.socialSeat?.id : "" }),
@@ -217,6 +232,10 @@ export class ValleyGame {
     this.act = document.querySelector("#act");
     this.actLabel = document.querySelector("#act-label");
     this.actIcon = document.querySelector("#act-icon");
+    this.actPickup = document.querySelector("#act-pickup");
+    this.actPickupLabel = document.querySelector("#act-pickup-label");
+    this.actPickupIcon = document.querySelector("#act-pickup-icon");
+    this.actPickupPressedUntil = 0;
     this.beacon = document.querySelector("#act-beacon");
     this.navGuide = document.querySelector("#nav-guide");
     this.navMarker = document.querySelector("#nav-marker");
@@ -633,6 +652,41 @@ export class ValleyGame {
     this.pose();
     this.updateHud();
   }
+  isThirdPerson() {
+    return this.cameraCtrl?.isThirdPerson() === true;
+  }
+  getCameraMode() {
+    return this.cameraCtrl?.mode ?? "first-person";
+  }
+  syncAvatarFirstPerson() {
+    this.social?.syncFirstPerson?.(!this.isThirdPerson());
+  }
+  setCameraMode(mode) {
+    const changed = this.cameraCtrl.setMode(mode);
+    if (changed) {
+      if (this.isThirdPerson()) this.avatarYaw = this.yaw;
+      this.syncAvatarFirstPerson();
+      this.pose(0);
+      this.hint.textContent = this.isThirdPerson()
+        ? "已切换至第三人称视角 · 滚轮调节视距 · V 切回第一人称"
+        : "已切换至第一人称视角 · V 或滚轮拉远切第三人称";
+      this.hintUntil = this.time + 3.2;
+    }
+    return this.cameraCtrl.mode;
+  }
+  toggleCameraView() {
+    return this.setCameraMode(this.isThirdPerson() ? "first-person" : "third-person");
+  }
+  adjustCameraZoom(deltaY) {
+    const prevThird = this.isThirdPerson();
+    const res = this.cameraCtrl.adjustZoom(deltaY);
+    if (res.modeChanged) {
+      if (this.isThirdPerson() && !prevThird) this.avatarYaw = this.yaw;
+      this.syncAvatarFirstPerson();
+    }
+    this.pose(0);
+    return res;
+  }
   pose(dt = 0) {
     const cam = this.scene.camera;
     if (this.grounded) this.feetY = this.walkHeight(this.x, this.z);
@@ -647,8 +701,25 @@ export class ValleyGame {
           )
         : floor;
     const yaw = this.yaw + this.gazeYaw + this.restYaw;
+    const pitch = this.instrument?.active ? -0.13 : clamp(this.pitch + this.gazePitch + this.restPitch, -1.25, 1.15);
+    if (this.isThirdPerson() && !this.instrument?.active) {
+      const pose = this.cameraCtrl.computePose({
+        playerX: this.x,
+        playerY: this.viewFeetY,
+        playerZ: this.z,
+        yaw,
+        pitch,
+        dt,
+        raycast: this.scene.raycastCamera,
+        terrainHeight: (x, z) => this.walkHeight(x, z),
+        instant: dt === 0 || this.reduceMotion.matches,
+      });
+      cam.position.copy(pose.position);
+      cam.lookAt(pose.lookTarget);
+      return;
+    }
     cam.position.set(this.x - Math.sin(yaw) * this.push, this.viewFeetY + this.eye + this.bob - this.landingDip, this.z + this.lean - Math.cos(yaw) * this.push);
-    cam.rotation.set(this.instrument?.active ? -0.13 : clamp(this.pitch + this.gazePitch + this.restPitch, -1.25, 1.15), yaw, 0, "YXZ");
+    cam.rotation.set(pitch, yaw, 0, "YXZ");
   }
   clear() {
     this.keys.clear();
@@ -726,6 +797,7 @@ export class ValleyGame {
     });
     on(window, "keydown", (e) => {
       if (!this.running || this.instrument.active || this.cardPicker.active || e.defaultPrevented) return;
+      if (e.target?.closest?.("input, textarea, [contenteditable]")) return;
       if (this.companionFocus.session) {
         if (e.code === "Escape") { e.preventDefault(); this.endFocus(true); }
         else if (e.code === "KeyC" && !e.repeat) { e.preventDefault(); this.nextFocusShot(); }
@@ -735,6 +807,11 @@ export class ValleyGame {
       if (e.code === "AltLeft" || e.code === "AltRight") {
         e.preventDefault();
         if (!e.repeat) this.releaseCursor();
+        return;
+      }
+      if (e.code === "KeyV" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        if (!e.repeat) this.toggleCameraView();
         return;
       }
       if (e.code === "KeyG" && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -775,6 +852,10 @@ export class ValleyGame {
       }
       if (moves.has(e.code)) this.endGesture();
       if (e.code === "KeyE" && !e.repeat) this.interact();
+      if (e.code === "KeyF" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
+        e.preventDefault();
+        this.pickup();
+      }
       if (e.code === "KeyQ" && !e.repeat && this.inWaterfallRealm()) {
         this.scene.secretRealm?.cycleWaterLevelRemote?.(this.playerRealmPosition());
       }
@@ -867,6 +948,12 @@ export class ValleyGame {
         if (this.stickId === e.pointerId) this.releaseStick();
         this.touch.delete(e.pointerId);
       });
+    on(this.gameScreen, "wheel", (e) => {
+      if (!this.running || this.instrument.active || this.cardPicker.active || this.companionFocus.session || this.dialog.open) return;
+      if (e.target?.closest?.("input, textarea, [contenteditable], dialog, .valley-picker")) return;
+      e.preventDefault();
+      this.adjustCameraZoom(e.deltaY);
+    }, { passive: false });
     let actTouchedAt = -Infinity;
     on(this.act, "pointerdown", (e) => {
       if (e.pointerType !== "touch" || !this.running) return;
@@ -878,6 +965,19 @@ export class ValleyGame {
       if (performance.now() - actTouchedAt < 450) return;
       this.interact(document.body.classList.contains("touch"));
     });
+    if (this.actPickup) {
+      let pickupTouchedAt = -Infinity;
+      on(this.actPickup, "pointerdown", (e) => {
+        if (e.pointerType !== "touch" || !this.running) return;
+        e.preventDefault();
+        pickupTouchedAt = performance.now();
+        this.pickup(true);
+      });
+      on(this.actPickup, "click", () => {
+        if (performance.now() - pickupTouchedAt < 450) return;
+        this.pickup(document.body.classList.contains("touch"));
+      });
+    }
     on(this.sprintButton, "pointerdown", (e) => {
       if (!this.running || this.sprintPointerId !== null) return;
       e.preventDefault();
@@ -914,7 +1014,7 @@ export class ValleyGame {
       if (this.instrument.active) this.instrument.syncHeld();
       this.scene.render(this.time, 0, 0);
       this.positionResidentNote();
-      this.updateInteractionAnchor(this.interaction(), 0);
+      this.updateInteractionAnchor(this.resolveInteractable(), this.resolvePickup(), 0);
     });
     on(screen.orientation || window, "change", () => {
       if (this.running) this.onPause();
@@ -1215,35 +1315,53 @@ export class ValleyGame {
     this.soundAt = this.time;
     if (listening && spot === "bridge") recordVisitMoment(this.save, "bridge-listen");
   }
-  interaction() {
-    if (this.instrument.active || this.cardPicker.active || (!this.grounded && this.fishing.phase !== "caught")) return null;
-    if (this.inWaterfallRealm()) {
-      const position = this.playerRealmPosition();
-      const action = this.scene.secretRealm.findInteraction(position);
-      return action && { id: "realm-action", label: action.label, icon: "sparkle", anchor: action.anchor,
-        run: () => {
-          const realm = this.scene.secretRealm;
-          const point = this.playerRealmPosition();
-          const result = realm.interact(point);
-          if (result?.type === "echo-strike") {
-            this.audio.playNote(result.midi, "handpan");
-            if (result.result?.status === "echo-primed" && this.audio.ctx) {
-              this.audio.playNoteAt(result.midi, "handpan", this.audio.ctx.currentTime + 1.2, { gainScale: .35 });
-            } else if (result.result?.status === "chord-unlocked") {
-              this.audio.playNote(74, "handpan");
-            }
+  realmActionEntry(kind = "interact") {
+    const position = this.playerRealmPosition();
+    const action = this.scene.secretRealm?.findInteraction?.(position);
+    if (!action) return null;
+    const isPickup = action.kind === "pickup" || /拾取/.test(action.label || "");
+    if ((kind === "pickup") !== isPickup) return null;
+    return {
+      id: isPickup ? "realm-pickup" : "realm-action",
+      kind,
+      label: action.label,
+      icon: isPickup ? "forage" : "sparkle",
+      anchor: action.anchor,
+      run: () => {
+        const realm = this.scene.secretRealm;
+        const point = this.playerRealmPosition();
+        const result = realm.interact(point);
+        if (result?.type === "echo-strike") {
+          this.audio.playNote(result.midi, "handpan");
+          if (result.result?.status === "echo-primed" && this.audio.ctx) {
+            this.audio.playNoteAt(result.midi, "handpan", this.audio.ctx.currentTime + 1.2, { gainScale: .35 });
+          } else if (result.result?.status === "chord-unlocked") {
+            this.audio.playNote(74, "handpan");
           }
-          if (result && realm.isActive() && (point.x !== this.x || point.y !== this.feetY || point.z !== this.z)) this.placeRealmPlayer(point);
-          return !!result;
-        } };
-    }
-    return this.registry.resolve(this);
+        }
+        if (result && realm.isActive() && (point.x !== this.x || point.y !== this.feetY || point.z !== this.z)) this.placeRealmPlayer(point);
+        return !!result;
+      },
+    };
+  }
+  resolveInteractable() {
+    if (this.instrument.active || this.cardPicker.active || (!this.grounded && this.fishing.phase !== "caught")) return null;
+    if (this.inWaterfallRealm()) return this.realmActionEntry("interact");
+    return this.registry.resolveInteractable(this);
+  }
+  resolvePickup() {
+    if (this.instrument.active || this.cardPicker.active || (!this.grounded && this.fishing.phase !== "caught")) return null;
+    if (this.inWaterfallRealm()) return this.realmActionEntry("pickup");
+    return this.registry.resolvePickup(this);
+  }
+  interaction() {
+    return this.resolveInteractable();
   }
   interact(touch = false) {
-    if (!this.running || this.companionFocus.session) return;
-    const entry = this.interaction();
-    if (!entry?.id) return;
-    if (entry.run(this) === false) return;
+    if (!this.running || this.companionFocus.session) return false;
+    const entry = this.resolveInteractable();
+    if (!entry?.id) return false;
+    if (entry.run(this) === false) return false;
     this.wakeHud();
     if (touch) navigator.vibrate?.(12);
     this.act.classList.remove("act-pressed");
@@ -1251,6 +1369,23 @@ export class ValleyGame {
     this.act.classList.add("act-pressed");
     this.actPressedUntil = this.time + .35;
     this.updateHud();
+    return true;
+  }
+  pickup(touch = false) {
+    if (!this.running || this.companionFocus.session) return false;
+    const entry = this.resolvePickup();
+    if (!entry?.id) return false;
+    if (entry.run(this) === false) return false;
+    this.wakeHud();
+    if (touch) navigator.vibrate?.(12);
+    if (this.actPickup) {
+      this.actPickup.classList.remove("act-pressed");
+      void this.actPickup.offsetWidth;
+      this.actPickup.classList.add("act-pressed");
+      this.actPickupPressedUntil = this.time + .35;
+    }
+    this.updateHud();
+    return true;
   }
   openCardStand(drawnCard) {
     if (!this.running || this.cardPicker.active) return;
@@ -1323,7 +1458,10 @@ export class ValleyGame {
     if (this.inWaterfallRealm()) {
       if (this.goalHud) this.goalHud.goalCard.hidden = true;
     } else this.goalHud?.update();
-    const entry = this.interaction();
+    const entry = this.resolveInteractable();
+    const pickupEntry = this.resolvePickup();
+    this.nearestInteractable = entry;
+    this.nearestPickup = pickupEntry;
     const action = entry?.id || "";
     if (action !== this.act.dataset.action) {
       this.act.classList.remove("act-pressed");
@@ -1340,15 +1478,34 @@ export class ValleyGame {
       this.actIcon.innerHTML = entry ? icon(entry.icon) : "";
     }
     if (this.time >= this.actPressedUntil) this.act.classList.remove("act-pressed");
-    if (entry) this.wakeHud();
+    if (this.actPickup) {
+      const pickupAction = pickupEntry?.id || "";
+      if (pickupAction !== this.actPickup.dataset.action) {
+        this.actPickup.classList.remove("act-pressed");
+        this.actPickup.dataset.action = pickupAction;
+      }
+      if (this.actPickup.hidden !== !pickupAction) this.actPickup.hidden = !pickupAction;
+      const pickupLabel = pickupEntry?.label ?? "";
+      if (this.actPickupLabel && this.actPickupLabel.textContent !== pickupLabel) {
+        this.actPickupLabel.textContent = pickupLabel;
+        this.actPickup.setAttribute("aria-label", pickupLabel);
+      }
+      if (this.actPickupIcon && this.actPickupIcon.dataset.icon !== (pickupEntry?.icon ?? "")) {
+        this.actPickupIcon.dataset.icon = pickupEntry?.icon ?? "";
+        this.actPickupIcon.innerHTML = pickupEntry ? icon(pickupEntry.icon) : "";
+      }
+      if (this.time >= this.actPickupPressedUntil) this.actPickup.classList.remove("act-pressed");
+    }
+    const anyPrompt = Boolean(entry || pickupEntry);
+    if (anyPrompt) this.wakeHud();
     this.gameScreen.classList.toggle("hud-idle", this.time > this.hudActiveUntil &&
-      !entry && !this.instrument.active && !this.cursorFree &&
+      !anyPrompt && !this.instrument.active && !this.cursorFree &&
       !this.dialog.open && !this.hud.matches(":hover"));
-    this.updateInteractionAnchor(entry, dt);
+    this.updateInteractionAnchor(entry, pickupEntry, dt);
     this.updateBearing(dt);
     if (action === "skipFish") {
       this.scene.clearObservation();
-      this.updateFocus(entry);
+      this.updateFocus(entry || pickupEntry);
       this.updateNavigation();
       return;
     }
@@ -1394,7 +1551,7 @@ export class ValleyGame {
     }
     if (!this.banner.hidden && this.time >= this.bannerUntil) this.banner.classList.add("banner-leaving");
     if (!this.banner.hidden && this.time >= this.bannerUntil + .56) this.banner.hidden = true;
-    this.updateFocus(entry);
+    this.updateFocus(entry || pickupEntry);
     this.updateNavigation();
   }
   updateBearing(dt = 0) {
@@ -1479,7 +1636,7 @@ export class ValleyGame {
       y = centerY + vertical / extent;
       this.navMarker.style.setProperty("--nav-angle", Math.atan2(horizontal, -vertical) + "rad");
     }
-    const obstacles = [this.act, this.beacon].filter(element => !element.hidden).map(element => element.getBoundingClientRect());
+    const obstacles = [this.act, this.actPickup, this.beacon].filter(element => element && !element.hidden).map(element => element.getBoundingClientRect());
     const holder = obstacles.length ? this.holder.getBoundingClientRect() : null;
     const clear = (u,v) => !obstacles.some(rect => u + holder.left + 44 > rect.left && u + holder.left - 44 < rect.right &&
       v + holder.top + 19 > rect.top && v + holder.top - 19 < rect.bottom);
@@ -1515,15 +1672,42 @@ export class ValleyGame {
     element.style.setProperty("--anchor-y", next[1] + "px");
     this[tracking] = next;
   }
-  updateInteractionAnchor(entry, dt) {
+  updateInteractionAnchor(entry, pickupEntry = null, dt = 0) {
     const desktop = !document.body.classList.contains("touch");
-    const anchored = desktop && entry?.anchor && !this.reduceMotion.matches;
     const camera = this.scene.camera;
-    if (desktop && (anchored || !entry)) camera.updateMatrixWorld();
-    this.act.classList.toggle("act-anchored", Boolean(anchored));
-    if (anchored) this.positionAnchor(this.act, entry.anchor, "actPosition", dt);
+    const hasInteract = Boolean(entry);
+    const hasPickup = Boolean(pickupEntry);
+    const anyEntry = hasInteract || hasPickup;
+    const anchoredInteract = desktop && entry?.anchor && !this.reduceMotion.matches;
+    const anchoredPickup = desktop && pickupEntry?.anchor && !this.reduceMotion.matches;
+    if (desktop && (anchoredInteract || anchoredPickup || !anyEntry)) camera.updateMatrixWorld();
+
+    this.act.classList.toggle("act-anchored", Boolean(anchoredInteract));
+    if (anchoredInteract) this.positionAnchor(this.act, entry.anchor, "actPosition", dt);
     else this.actPosition = null;
-    const beacon = desktop && !this.inWaterfallRealm() && !entry && this.grounded && !this.instrument.active && !this.cursorFree &&
+
+    if (this.actPickup) {
+      if (hasInteract && hasPickup && anchoredInteract) {
+        // Keep [E] interact and [F] pickup stacked cleanly without overlapping
+        const h = this.holder.clientHeight || innerHeight;
+        const baseX = this.actPosition?.[0] ?? (this.holder.clientWidth || innerWidth) * 0.5;
+        const baseY = this.actPosition?.[1] ?? h * 0.72;
+        const stackedY = clamp(baseY + 56, 86, h - 54);
+        this.actPickup.classList.add("act-anchored");
+        this.actPickup.style.setProperty("--anchor-x", baseX + "px");
+        this.actPickup.style.setProperty("--anchor-y", stackedY + "px");
+        this.actPickupPosition = [baseX, stackedY];
+      } else if (anchoredPickup) {
+        this.actPickup.classList.add("act-anchored");
+        this.positionAnchor(this.actPickup, pickupEntry.anchor, "actPickupPosition", dt);
+      } else {
+        this.actPickup.classList.remove("act-anchored");
+        this.actPickupPosition = null;
+      }
+      this.actPickup.classList.toggle("act-dual-bottom", hasInteract && hasPickup && !anchoredInteract);
+    }
+
+    const beacon = desktop && !this.inWaterfallRealm() && !anyEntry && this.grounded && !this.instrument.active && !this.cursorFree &&
       this.registry.findBeacon(this, point => {
         const ndc = this.projectAnchor(point);
         return this.cameraPoint.z < -camera.near && ndc.z <= 1 && Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1;
@@ -2074,6 +2258,13 @@ export class ValleyGame {
     const spd = length ? distance / length : 0,
       dx = (Math.cos(this.yaw) * strafe - Math.sin(this.yaw) * forward) * spd,
       dz = (-Math.sin(this.yaw) * strafe - Math.cos(this.yaw) * forward) * spd + (realmFx?.windPushZ ?? 0) * dt;
+    this.avatarYaw = this.cameraCtrl.updateAvatarYaw({
+      cameraYaw: this.yaw,
+      moveDx: dx,
+      moveDz: dz,
+      dt,
+      instant: this.reduceMotion.matches,
+    });
     let groundSpeed = 0;
     if (pilotingRaft) {
       this.x = realmFx.riderPos.x;
@@ -2266,7 +2457,7 @@ export class ValleyGame {
       }).catch(error => console.warn("Valley goal HUD unavailable", error));
       this.hint.textContent = document.body.classList.contains("touch")
         ? "左摇杆移动 · 右侧环顾 · 靠近物件可互动"
-        : "WASD 移动 · G 目标指路 · M 地图 · Esc 暂停";
+        : "WASD 移动 · V 切视角 · E 交互 · F 拾取 · G 追踪 · M 地图";
       this.hintUntil = this.time + 6;
       this.started = true;
     }

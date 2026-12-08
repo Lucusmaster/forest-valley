@@ -551,7 +551,7 @@ dialog.wide #dialog-body { display: flex; flex-direction: column; min-height: 0;
 }
 .hud-name, .hud-actions { transition: opacity .55s ease; }
 .hud-idle .hud:not(:hover, :focus-within) :is(.hud-name, .hud-actions) { opacity: .26; }
-.hud-name, .hud-actions button, #act, .movement-actions button {
+.hud-name, .hud-actions button, #act, #act-pickup, .movement-actions button {
   border: 1px solid var(--glass-border);
   background: var(--glass-bg);
   -webkit-backdrop-filter: var(--glass-blur);
@@ -803,7 +803,7 @@ dialog.wide #dialog-body { display: flex; flex-direction: column; min-height: 0;
   0% { stroke: #fff8d6; stroke-width: 2.5; }
   100% { opacity: .28; }
 }
-#act, #hint, #cursor-hint {
+#act, #act-pickup, #hint, #cursor-hint {
   position: absolute;
   left: 50%;
   max-width: calc(100% - 36px);
@@ -814,7 +814,7 @@ dialog.wide #dialog-body { display: flex; flex-direction: column; min-height: 0;
   z-index: 1;
   color: var(--cream);
 }
-#act {
+#act, #act-pickup {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -829,10 +829,16 @@ dialog.wide #dialog-body { display: flex; flex-direction: column; min-height: 0;
   font-weight: 600;
   transition: background-color .16s ease, border-color .16s ease;
 }
-#act.act-anchored { left: var(--anchor-x); top: var(--anchor-y); bottom: auto; transform: translate(-50%, -50%); }
-#act:not([hidden]) { animation: act-arrive .2s ease-out both; }
+#act-pickup {
+  border-color: #9be0b588;
+}
+#act-pickup.act-dual-bottom {
+  bottom: calc(max(14%, 65px) + 56px);
+}
+#act.act-anchored, #act-pickup.act-anchored { left: var(--anchor-x); top: var(--anchor-y); bottom: auto; transform: translate(-50%, -50%); }
+#act:not([hidden]), #act-pickup:not([hidden]) { animation: act-arrive .2s ease-out both; }
 @keyframes act-arrive { from { opacity: .28; } to { opacity: 1; } }
-#act kbd {
+#act kbd, #act-pickup kbd {
   color: #463622;
   background: linear-gradient(#fff5da, #e9c894);
   border: 1px solid #fff0cc;
@@ -842,11 +848,18 @@ dialog.wide #dialog-body { display: flex; flex-direction: column; min-height: 0;
   padding: 2px 4px;
   transition: transform .12s ease, box-shadow .12s ease;
 }
+#act-pickup kbd {
+  color: #1c3a2a;
+  background: linear-gradient(#e7fff1, #9edcb8);
+  border-color: #d6ffea;
+  box-shadow: 0 2px 0 #3f7a59;
+}
 #act-icon { color: #f5d3a2; }
-#act-icon svg { width: 20px; height: 20px; }
-#act:hover, #act:active { background: var(--jade-active); border-color: var(--gold); }
-#act:active kbd, #act.act-pressed kbd { transform: translateY(2px); box-shadow: none; }
-#act.act-pressed::after {
+#act-pickup-icon { color: #a8ebbf; }
+#act-icon svg, #act-pickup-icon svg { width: 20px; height: 20px; }
+#act:hover, #act:active, #act-pickup:hover, #act-pickup:active { background: var(--jade-active); border-color: var(--gold); }
+#act:active kbd, #act.act-pressed kbd, #act-pickup:active kbd, #act-pickup.act-pressed kbd { transform: translateY(2px); box-shadow: none; }
+#act.act-pressed::after, #act-pickup.act-pressed::after {
   content: "";
   position: absolute;
   inset: -1px;
@@ -854,6 +867,14 @@ dialog.wide #dialog-body { display: flex; flex-direction: column; min-height: 0;
   border-radius: inherit;
   pointer-events: none;
   animation: action-ripple .34s ease-out both;
+}
+.goal-key-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: rgba(245, 232, 208, 0.78);
+  white-space: nowrap;
 }
 @keyframes action-ripple {
   from { opacity: .8; transform: scale(.7); }
@@ -976,7 +997,7 @@ dialog.wide #dialog-body { display: flex; flex-direction: column; min-height: 0;
 .touch .movement-actions { display: flex; }
 .touch #cursor-hint { display: none; }
 .touch #hint { bottom: max(188px, calc(env(safe-area-inset-bottom) + 166px)); }
-.touch #act {
+.touch #act, .touch #act-pickup {
   z-index: 3;
   left: auto;
   top: auto;
@@ -995,8 +1016,11 @@ dialog.wide #dialog-body { display: flex; flex-direction: column; min-height: 0;
   font-weight: 500;
   touch-action: none;
 }
-.touch #act kbd { display: none; }
-.touch #act-label {
+.touch #act-pickup.act-dual-bottom {
+  bottom: calc(var(--thumb-bottom) + var(--thumb-size) + 108px);
+}
+.touch #act kbd, .touch #act-pickup kbd { display: none; }
+.touch #act-label, .touch #act-pickup-label {
   position: static;
   width: auto;
   height: auto;
@@ -1010,7 +1034,7 @@ dialog.wide #dialog-body { display: flex; flex-direction: column; min-height: 0;
   border: 0;
   background: transparent;
 }
-.touch #act-icon svg { width: 24px; height: 24px; }
+.touch #act-icon svg, .touch #act-pickup-icon svg { width: 24px; height: 24px; }
 
 @media (max-width: 720px) {
   .bar { min-height: 63px; }
@@ -1197,7 +1221,7 @@ dialog.wide #dialog-body { display: flex; flex-direction: column; min-height: 0;
 @keyframes valley-sheet { from { transform: scale(1.12); opacity: .5; } to { transform: scale(.93); opacity: 1; } }
 .instrument-status { text-align: center; height: 1.35em; font-size: 13px; }
 .playing-music #stick, .playing-music .movement-actions, .playing-music #crosshair,
-.playing-music #act, .playing-music #act-beacon, .playing-music #hint { visibility: hidden; }
+.playing-music #act, .playing-music #act-pickup, .playing-music #act-beacon, .playing-music #hint { visibility: hidden; }
 #dialog.paper-dialog { background: #f6e7ce; color: #352f26; }
 .paper-ritual label, .paper-ritual textarea { display: block; margin-bottom: 12px; }
 .paper-ritual textarea {

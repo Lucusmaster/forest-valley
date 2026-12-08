@@ -371,7 +371,7 @@ function conch(point) {
     }
   }
   function refreshRecording() {
-    status.textContent = notes.length ? `已备好 ${notes.length} 个音符。` : "还没有弹奏记录。可选用短音型，或回到溪谷按 V 弹几声。";
+    status.textContent = notes.length ? `已备好 ${notes.length} 个音符。` : "还没有弹奏记录。可选用短音型，或回到溪谷按 N 弹几声。";
     submit.disabled = !notes.length;
   }
   sample.onclick = () => {
@@ -426,10 +426,14 @@ function controls(d) {
     ...(d === "pc"
       ? [["mouse", "释放鼠标", keys("Alt")]]
       : []),
-    ["hand", "环境互动", d === "pc" ? keys("E") : "轻触动作按钮"],
+    ["hand", "场景交互", d === "pc" ? keys("E") : "轻触交互按钮"],
+    ["forage", "拾取掉落物", d === "pc" ? keys("F") : "轻触拾取按钮"],
+    ...(d === "pc"
+      ? [["camera", "切换视角", keys("V") + "<span>／ 滚轮调距</span>"]]
+      : []),
     ["sunset", "切换天色", d === "pc" ? keys("T") : "点右上角天色"],
-    ["music", "随身乐器", d === "pc" ? keys("V") : "点右上角乐器"],
-    ["camera", "摄影滤镜", d === "pc" ? keys("F") : "点右上角相机"],
+    ["music", "随身乐器", d === "pc" ? keys("N") : "点右上角乐器"],
+    ["camera", "摄影滤镜", d === "pc" ? keys("H") : "点右上角相机"],
     ["camera", "静景留影", d === "pc" ? keys("P") : "滤镜条右侧留影"],
     ["backpack", "打开背包", d === "pc" ? keys("B") : "点右上角背包"],
     ["map", "查看地图", d === "pc" ? keys("M") : "点左上角小地图"],
@@ -1534,7 +1538,7 @@ listen($("#pause"), "click", () => { cinemaFilterBar.hide(); pause(); });
 listen($("#mood-button"), "click", () => game?.cycleAtmosphere());
 listen($("#photo-button"), "click", () => toggleCinemaFilterBar());
 listen($("#bag-button"), "click", () => { cinemaFilterBar.hide(); backpack(); });
-listen(window, "keydown", e => { if (game?.running && !game.cardPicker.active && !game.companionFocus.session && !game.instrument.active && !e.target?.closest?.("input, textarea, [contenteditable]") && e.code === "KeyF" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) { e.preventDefault(); toggleCinemaFilterBar(); } });
+listen(window, "keydown", e => { if (game?.running && !game.cardPicker.active && !game.companionFocus.session && !game.instrument.active && !e.target?.closest?.("input, textarea, [contenteditable]") && e.code === "KeyH" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) { e.preventDefault(); toggleCinemaFilterBar(); } });
 listen(window, "keydown", e => { if (game?.running && !game.cardPicker.active && !game.companionFocus.session && !game.instrument.active && !e.target?.closest?.("input, textarea, [contenteditable]") && e.code === "KeyB" && !e.ctrlKey && !e.metaKey && !e.repeat) { e.preventDefault(); cinemaFilterBar.hide(); backpack(); } });
 listen($("#game-map"), "click", () => map());
 listen($("#expand-map"), "click", () => map());

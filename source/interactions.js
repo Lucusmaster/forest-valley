@@ -13,17 +13,33 @@ import { conchPoints } from "./sound-conch.js";
 
 export class InteractionRegistry {
   entries = [];
-  register({ id, label, icon, anchor, nearby, priority = 10, match, run }) {
-    this.entries.push({ id, label, icon, anchor, nearby, priority, match, run });
+  register({ id, label, icon, anchor, nearby, priority = 10, kind = "interact", match, run }) {
+    this.entries.push({ id, label, icon, anchor, nearby, priority, kind, match, run });
     this.entries.sort((a, b) => b.priority - a.priority);
     return this;
   }
-  resolve(ctx) {
+  resolveKind(ctx, kind) {
     for (const entry of this.entries) {
+      if (entry.kind !== kind) continue;
       const match = entry.match(ctx);
-      if (match) return { ...entry, ...match, anchor: match.anchor ?? entry.anchor?.(ctx) };
+      if (match) return { ...entry, ...match, kind, anchor: match.anchor ?? entry.anchor?.(ctx) };
     }
     return null;
+  }
+  resolveInteractable(ctx) {
+    return this.resolveKind(ctx, "interact");
+  }
+  resolvePickup(ctx) {
+    return this.resolveKind(ctx, "pickup");
+  }
+  resolveTargets(ctx) {
+    return {
+      interactable: this.resolveInteractable(ctx),
+      pickup: this.resolvePickup(ctx),
+    };
+  }
+  resolve(ctx) {
+    return this.resolveInteractable(ctx) ?? this.resolvePickup(ctx);
   }
   findBeacon(ctx, visible, range = 6.5) {
     let nearest = null;
@@ -191,10 +207,10 @@ export function createInteractions() {
         const id = g.fishing.action();
         return { id, label: fishingLabels[id], anchor: fishAnchor(spot), run: () => fishing(g, spot) };
       }, run: fishing })
-    .register({ id: "handpan", label: "拾起 · 空灵手碟", icon: "sparkle", priority: 65,
+    .register({ id: "handpan", kind: "pickup", label: "拾取 空灵手碟", icon: "sparkle", priority: 65,
       anchor: g => g.save.data.music && !g.save.data.music.unlockedInstruments.includes("handpan") ? at(canopyPavilion, .99) : undefined,
       match: g => g.secretRealm?.id === "canopy-walk" && !g.save.data.music.unlockedInstruments.includes("handpan") &&
-        (facing(g,canopyPavilion.x,canopyPavilion.z,2.65,.25) || Math.hypot(g.x-canopyPavilion.x,g.z-canopyPavilion.z)<.55),
+        (facing(g,canopyPavilion.x,canopyPavilion.z,2.65,.25) || Math.hypot(g.x-canopyPavilion.x,g.z-canopyPavilion.z)<1.6),
       run: g => {
         if (!g.instrument.unlock("handpan")) return;
         g.audio.playNote(62, "handpan");
@@ -263,19 +279,29 @@ export function createInteractions() {
       anchor: g => g.fireflyProgress === undefined && g.scene.getAtmosphere().id === "twilight" ? above(...fireflyPath[0], .96) : undefined,
       match: g => g.fireflyProgress === undefined && g.scene.getAtmosphere().id === "twilight" && facing(g, ...fireflyPath[0], 3, .25),
       run: g => { g.fireflyProgress = 0; } })
-    .register({ id: "forage", icon: "forage", priority: 39,
+    .register({ id: "forage", kind: "pickup", icon: "forage", priority: 39,
       nearby: g => unpicked(g).filter(p => Math.hypot(g.x - p.x, g.z - p.z) <= 6.5).map(point => at(point, .48)), match: g => {
-      if (g.pitch >= .26) return false;
-      const item = unpicked(g).find(p => facing(g, p.x, p.z, 2.8, .45));
+      const candidates = unpicked(g);
+      let item = null, bestDist = Infinity;
+      for (const p of candidates) {
+        const dist = Math.hypot(g.x - p.x, g.z - p.z);
+        const closePickup = dist < 2.0;
+        const facedPickup = g.pitch < .55 && facing(g, p.x, p.z, 2.8, .35);
+        if ((closePickup || facedPickup) && dist < bestDist) {
+          bestDist = dist;
+          item = p;
+        }
+      }
       if (!item) return false;
-      return { label: "拾起 · " + materials[item.material], anchor: at(item, .48), run: () => {
+      const itemName = item.name ?? materials[item.material] ?? item.material;
+      return { id: "forage-" + item.id, itemName, label: "拾取 " + itemName, anchor: at(item, .48), run: () => {
         const inventory = g.save.data.inventory;
         inventory.pickedIds.push(item.id);
         inventory.materials[item.material] = (inventory.materials[item.material] || 0) + 1;
         g.scene.forageCamp.syncPickups?.();
         g.save.schedule();
         g.audio.playNote(81, "kalimba");
-        g.showDiscovery("拾起了" + materials[item.material], "已收入背包");
+        g.showDiscovery("拾取了 " + itemName, "已收入背包");
       } };
     } })
     .register({ id: "camp", icon: "campfire", priority: 38,
@@ -309,9 +335,10 @@ export function createInteractions() {
       match: g => bridgeDeck(g.x, g.z) !== null && Math.abs(g.x - bridgeX) < 5.2 &&
         g.z > bridgeZ + 0.45 && -Math.cos(g.yaw) > 0.55 && g.pitch < 0.38,
       run: g => listening(g, true) })
-    .register({ id: "bottle", label: "拾起漂流瓶", icon: "bottle", priority: 29,
+    .register({ id: "bottle", kind: "pickup", label: "拾取 漂流瓶", icon: "bottle", priority: 29,
       anchor: g => bottleAvailable(g.save.data.rituals) ? at(bottleSpot, .58) : undefined,
-      match: g => bottleAvailable(g.save.data.rituals) && facing(g, bottleSpot.x, bottleSpot.z, 2.8, .3),
+      match: g => bottleAvailable(g.save.data.rituals) &&
+        (Math.hypot(g.x - bottleSpot.x, g.z - bottleSpot.z) < 2.0 || facing(g, bottleSpot.x, bottleSpot.z, 2.8, .3)),
       run: g => g.onBottle?.() })
     .register({ id: "stranger-lantern", label: "看看漂来的陌生河灯", icon: "chime", priority: 52,
       anchor: g => g.scene.lanternBottle?.stranger.status === "waiting" ? [strangerLanternSpot.x, .5, strangerLanternSpot.z] : undefined,

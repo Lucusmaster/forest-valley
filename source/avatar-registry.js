@@ -69,6 +69,7 @@ export class AvatarRegistry {
 
   create(initial = {}) {
     const root = new Group();
+    root.userData.isAvatar = true;
     let appearance = { modelId: DEFAULT_AVATAR_MODEL, ...initial };
     let model, factory, built, lit = initial.lit ?? true, mode = "world", opacity = 1, disposed = false;
     const load = () => {
@@ -103,6 +104,9 @@ export class AvatarRegistry {
         mode = value;
         root.visible = mode !== "hidden";
         model.setFirstPersonVisibility(mode);
+      },
+      setFirstPerson(enabled) {
+        this.setFirstPersonVisibility(enabled ? "first-person-lower" : "world");
       },
       setOpacity(value) { opacity = value; model.setOpacity?.(value); },
       triggerChime: () => model.triggerChime(),

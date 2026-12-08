@@ -84,7 +84,7 @@ export class SecretRealmV11Engine {
     }
     const dist = Math.hypot(playerPos.x - V11_LANDMARKS.eastCore.x, playerPos.z - V11_LANDMARKS.eastCore.z);
     if (dist > 4.5) {
-      return { ok: false, reason: 'out-of-reach', message: '离金色潮汐核心还有距离，靠近后按 [E] 拾取。' };
+      return { ok: false, reason: 'out-of-reach', message: '离金色潮汐核心还有距离，靠近后按 [F] 拾取。' };
     }
     this.carryingTideCore = true;
     return { ok: true, message: '已拾取「潮汐核心」（安全绑定不掉落）！沿发光缓坡或喷泉返回东侧水闸按 [E] 嵌入。' };

@@ -281,7 +281,7 @@ export function createCinemaGradingMaterial({
 }
 
 /**
- * Compact In-Game & Photo-Mode Photography Filter Switcher Bar (toggle with [F] or Camera icon).
+ * Compact In-Game & Photo-Mode Photography Filter Switcher Bar (toggle with [H] or Camera icon).
  */
 export function createCinemaFilterBar({ onSelectPreset, onCapture = null, initialPresetId = DEFAULT_CINEMA_PRESET, showOriginal = false, mountParent = null } = {}) {
   if (typeof document === 'undefined') {
