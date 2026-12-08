@@ -230,3 +230,32 @@ test("third-person camera pulls in smoothly when raycast hits wall/pillar and cl
   });
   assert.ok(lowPitch.position.y >= 1.32 - 1e-6, `camera y (${lowPitch.position.y}) must stay above terrain + clearance`);
 });
+
+test("swimming automatically switches from first-person to third-person and restores on exit", () => {
+  const camera = new ThirdPersonCameraController({ initialMode: "first-person" });
+  assert.equal(camera.mode, "first-person");
+
+  // Entering water while in first-person switches smoothly to third-person
+  const enter = camera.setSwimCameraOverride(true);
+  assert.equal(enter.mode, "third-person");
+  assert.equal(enter.modeChanged, true);
+  assert.equal(camera.isThirdPerson(), true);
+
+  // Repeated true while swimming is a no-op
+  const stay = camera.setSwimCameraOverride(true);
+  assert.equal(stay.mode, "third-person");
+  assert.equal(stay.modeChanged, false);
+
+  // Leaving water restores original first-person mode
+  const exit = camera.setSwimCameraOverride(false);
+  assert.equal(exit.mode, "first-person");
+  assert.equal(exit.modeChanged, true);
+  assert.equal(camera.isFirstPerson(), true);
+
+  // If already in third-person before swimming, stays third-person on exit
+  camera.setMode("third-person");
+  assert.equal(camera.setSwimCameraOverride(true).modeChanged, false);
+  const exitTp = camera.setSwimCameraOverride(false);
+  assert.equal(exitTp.mode, "third-person");
+  assert.equal(exitTp.modeChanged, false);
+});

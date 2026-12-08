@@ -39,6 +39,7 @@ export class ThirdPersonCameraController {
     this.avatarYaw = Number.isFinite(options.initialYaw) ? options.initialYaw : 0;
     this.lastCollisionDistance = this.targetDistance;
     this.lastHitObstacle = false;
+    this._preSwimMode = null;
 
     this._anchor = new Vector3();
     this._desired = new Vector3();
@@ -83,6 +84,33 @@ export class ThirdPersonCameraController {
   toggleMode() {
     this.setMode(this.isThirdPerson() ? "first-person" : "third-person");
     return this.mode;
+  }
+
+  /**
+   * Automatically switches to third-person when swimming (preventing first-person
+   * headless/neck-cutout artifacts while horizontal) and restores the prior mode on exit.
+   */
+  setSwimCameraOverride(swimming) {
+    if (swimming) {
+      if (this._preSwimMode !== null) {
+        return { mode: this.mode, modeChanged: false };
+      }
+      this._preSwimMode = this.mode;
+      if (this.mode !== "third-person") {
+        this.mode = "third-person";
+        this.targetDistance = clampValue(this.targetDistance, this.cfg.minDistance, this.cfg.maxDistance);
+        this.currentDistance = this.cfg.firstPersonThreshold;
+        return { mode: this.mode, modeChanged: true };
+      }
+      return { mode: this.mode, modeChanged: false };
+    }
+    if (this._preSwimMode === null) {
+      return { mode: this.mode, modeChanged: false };
+    }
+    const restore = this._preSwimMode;
+    this._preSwimMode = null;
+    const modeChanged = this.setMode(restore);
+    return { mode: this.mode, modeChanged };
   }
 
   /**

@@ -663,9 +663,10 @@ export function mountValleySocial(game, world) {
       room.tick();
       const now = Date.now(), local = state(), camera = game.scene.camera;
       const cinema = !!point();
+      const swimming = Boolean(game.swimCtrl?.swimming);
       const thirdPerson = Boolean(game.isThirdPerson?.()) && !cinema;
-      const offset = cinema || thirdPerson ? 0 : .34;
-      if (cinema || thirdPerson) {
+      const offset = cinema || thirdPerson || swimming ? 0 : .34;
+      if (cinema || thirdPerson || swimming) {
         avatar.setFirstPerson(false);
       } else if (captured) {
         avatar.setFirstPersonVisibility("hidden");

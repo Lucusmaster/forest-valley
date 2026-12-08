@@ -2328,6 +2328,7 @@ export class ValleyGame {
         fast,
         timeSec: this.time,
       });
+      const prevSwim = this.wasSwimming;
       if (swimRes?.swimming) {
         if (!this.wasSwimming && !this.grounded && this.verticalSpeed < -1.2) {
           this.audio.waterLand(Math.min(1.25, Math.max(0.55, Math.abs(this.verticalSpeed) / 6.2)));
@@ -2357,6 +2358,13 @@ export class ValleyGame {
         }
       } else {
         this.wasSwimming = false;
+      }
+      if (this.wasSwimming !== prevSwim) {
+        const swimCam = this.cameraCtrl.setSwimCameraOverride(this.wasSwimming);
+        if (swimCam.modeChanged) {
+          if (this.isThirdPerson()) this.avatarYaw = this.yaw;
+          this.syncAvatarFirstPerson();
+        }
       }
     }
     const comfort = this.reduceMotion.matches;
