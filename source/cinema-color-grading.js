@@ -87,8 +87,17 @@ export function createCinemaGradingMaterial({
         return dot(c, vec3(0.2126, 0.7152, 0.0722));
       }
 
+      vec3 sanitizeHdr(vec3 v) {
+        return vec3(
+          v.r >= 0.0 ? min(v.r, 64.0) : 0.0,
+          v.g >= 0.0 ? min(v.g, 64.0) : 0.0,
+          v.b >= 0.0 ? min(v.b, 64.0) : 0.0
+        );
+      }
+
       // AgX-inspired smooth highlight shoulder (prevents chalky white walls & neon clipping)
       vec3 agxFilmic(vec3 x) {
+        x = sanitizeHdr(x);
         // Subtle chroma desaturation in extreme highlights like real film emulsion
         float peak = max(x.r, max(x.g, x.b));
         float roll = smoothstep(0.85, 2.6, peak);
@@ -103,6 +112,7 @@ export function createCinemaGradingMaterial({
       }
 
       vec3 rgb2hsl(vec3 c) {
+        c = clamp(c, 0.0, 1.0);
         float maxC = max(c.r, max(c.g, c.b));
         float minC = min(c.r, min(c.g, c.b));
         float h = 0.0;
@@ -110,7 +120,8 @@ export function createCinemaGradingMaterial({
         float l = 0.5 * (maxC + minC);
         float d = maxC - minC;
         if (d > 0.0001) {
-          s = l > 0.5 ? d / (2.0 - maxC - minC) : d / (maxC + minC);
+          float denom = l > 0.5 ? max(0.0001, 2.0 - maxC - minC) : max(0.0001, maxC + minC);
+          s = clamp(d / denom, 0.0, 1.0);
           if (maxC == c.r) h = (c.g - c.b) / d + (c.g < c.b ? 6.0 : 0.0);
           else if (maxC == c.g) h = (c.b - c.r) / d + 2.0;
           else h = (c.r - c.g) / d + 4.0;
@@ -147,15 +158,15 @@ export function createCinemaGradingMaterial({
 
       void main() {
         vec2 texel = 1.0 / max(uResolution, vec2(1.0));
-        vec3 col = texture2D(tDiffuse, vUv).rgb * uInputExposure;
+        vec3 col = sanitizeHdr(texture2D(tDiffuse, vUv).rgb * uInputExposure);
 
         // 1. Optical Highlight Halation (softens harsh backlit leaf/wall edges -> kills white noise!)
         if (uHalation > 0.005) {
           vec2 off = texel * 2.6;
-          vec3 s1 = texture2D(tDiffuse, vUv + vec2( off.x,  off.y)).rgb;
-          vec3 s2 = texture2D(tDiffuse, vUv + vec2(-off.x,  off.y)).rgb;
-          vec3 s3 = texture2D(tDiffuse, vUv + vec2( off.x, -off.y)).rgb;
-          vec3 s4 = texture2D(tDiffuse, vUv + vec2(-off.x, -off.y)).rgb;
+          vec3 s1 = sanitizeHdr(texture2D(tDiffuse, vUv + vec2( off.x,  off.y)).rgb);
+          vec3 s2 = sanitizeHdr(texture2D(tDiffuse, vUv + vec2(-off.x,  off.y)).rgb);
+          vec3 s3 = sanitizeHdr(texture2D(tDiffuse, vUv + vec2( off.x, -off.y)).rgb);
+          vec3 s4 = sanitizeHdr(texture2D(tDiffuse, vUv + vec2(-off.x, -off.y)).rgb);
           vec3 blur = (0.25 * uInputExposure) * (s1 + s2 + s3 + s4);
           float hiMask = smoothstep(0.72, 1.35, luma(blur));
           // Real film halation scatters warm red-amber slightly wider than blue
@@ -166,9 +177,9 @@ export function createCinemaGradingMaterial({
         col = agxFilmic(col * uExposure);
         col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
 
-        // 3. 3-Way DaVinci Lift / Gamma / Gain Color Wheels
-        col = max(vec3(0.0), col * uGain + uLift * (1.0 - col));
-        col = pow(max(col, vec3(0.0001)), 1.0 / max(uGamma, vec3(0.1)));
+        // 3. 3-Way DaVinci Lift / Gamma / Gain Color Wheels (clamped to [0, 1] before HSL)
+        col = clamp(col * uGain + uLift * (1.0 - col), 0.0, 1.0);
+        col = clamp(pow(max(col, vec3(0.0001)), 1.0 / max(uGamma, vec3(0.1))), 0.0, 1.0);
 
         // 4. Selective Landscape HSL Sculpting (tame noisy grass/ground, enrich maple red)
         vec3 hsl = rgb2hsl(col);

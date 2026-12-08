@@ -93,19 +93,20 @@ export class WorldSound {
       const streamBus = c.createStereoPanner?.();
       streamBus?.connect(this.bridgeFilter);
       this.streamPan = streamBus?.pan;
-      this.stream = loop("lowpass", 640, 0.015, streamBus || this.bridgeFilter);
-      this.streamDetail = loop("bandpass", 2100, 0.005, streamBus || this.bridgeFilter);
+      this.stream = loop("bandpass", 1180, 0, streamBus || this.bridgeFilter);
+      this.streamDetail = loop("bandpass", 2850, 0, streamBus || this.bridgeFilter);
       const fallsBus = c.createStereoPanner?.();
       fallsBus?.connect(this.environmentBus);
       this.fallsPan = fallsBus?.pan;
       this.fallsFilter = c.createBiquadFilter();
       this.fallsFilter.type = "lowpass";
-      this.fallsFilter.frequency.value = 1600;
+      this.fallsFilter.frequency.value = 1400;
       this.fallsFilter.connect(fallsBus || this.environmentBus);
-      this.falls = loop("bandpass", 1180, 0, this.fallsFilter);
-      this.fallsBody = loop("lowpass", 360, 0, this.fallsFilter);
-      this.wind = loop("lowpass", 260, 0.032);
-      this.leaves = loop("bandpass", 1550, 0.014, this.forestFilter);
+      this.falls = loop("bandpass", 920, 0, this.fallsFilter);
+      this.fallsBody = loop("lowpass", 310, 0, this.fallsFilter);
+      this.fallsSpray = loop("bandpass", 2450, 0, this.fallsFilter);
+      this.wind = loop("lowpass", 180, 0.008);
+      this.leaves = loop("bandpass", 3200, 0.004, this.forestFilter);
       this.crickets = loop("bandpass", 4100, 0, this.forestFilter);
       this.rain = loop("bandpass", 1800, 0, this.rainFilter);
       this.hearth = loop("lowpass", 185, 0);
@@ -131,8 +132,9 @@ export class WorldSound {
   environment(distance, pan, exposure, listening, fallsDistance, fallsPan, mood = "dusk", weather = "sunny", lake = 0) {
     if (!this.ctx || !this.running) return;
     const t = this.ctx.currentTime;
-    // Tighter spatial falloff so creek and waterfall stay localized instead of roaring across the whole valley.
-    const nearness = Math.max(0, (Math.exp(-distance / 6.5) - 0.04) / 0.96);
+    // True distance-based attenuation: river fades cleanly to 0 beyond 16m, waterfall fades cleanly to 0 beyond 24m.
+    const streamNorm = Math.max(0, 1 - Math.max(0, distance) / 16);
+    const nearness = streamNorm * streamNorm;
     const cave = this.zone === "cave", shelter = this.zone === "shelter";
     const rainy = weather === "rain" || weather === "thunder";
     this.rain.setTargetAtTime(weather === "rain" ? 0.098 : weather === "thunder" ? 0.058 : 0, t, 0.42);
@@ -140,34 +142,38 @@ export class WorldSound {
       this.noise(.085, 520 + Math.random() * 430, .036, "bandpass", Math.random() - .5, this.buffer, 0, this.rainFilter);
       this.nextRoofDrop = t + .19 + Math.random() * .54;
     }
-    if (weather === "wind") exposure = Math.min(1.45, exposure + 0.48);
-    const gust = 0.5 + 0.5 * Math.sin(t * 0.71 + Math.sin(t * 0.19));
+    if (weather === "wind") exposure = Math.min(1.45, exposure + 0.45);
+    // Gentle non-periodic air movement (never a loud swelling noise loop that mimics a waterfall).
+    const gentleBreeze = 0.5 + 0.3 * Math.sin(t * 0.23) + 0.2 * Math.sin(t * 0.41 + 1.3);
     const streamWeight = listening ? 1.35 : 1;
-    const forestWeight = listening ? 0.62 : 1;
-    const lakeCalm = 1 - lake * 0.55;
-    this.stream.setTargetAtTime((0.095 * lakeCalm * nearness) * streamWeight, t, 0.24);
-    this.streamDetail.setTargetAtTime((0.068 * lakeCalm * nearness ** 1.8) * streamWeight, t, 0.24);
-    this.streamPan?.setTargetAtTime(pan * (0.35 + nearness * 0.42), t, 0.13);
-    // Waterfall fades smoothly to 0 beyond 28m and softens high frequencies with distance.
-    const fallsNorm = Math.max(0, 1 - fallsDistance / 28);
+    const forestWeight = listening ? 0.68 : 1;
+    const lakeCalm = 1 - lake * 0.65;
+    // Distinct babbling river sound (bright, light ripple, never low-end waterfall roar).
+    this.stream.setTargetAtTime((0.058 * lakeCalm * nearness) * streamWeight, t, 0.22);
+    this.streamDetail.setTargetAtTime((0.048 * lakeCalm * nearness * streamNorm) * streamWeight, t, 0.22);
+    this.streamPan?.setTargetAtTime(pan * (0.35 + nearness * 0.45), t, 0.13);
+    // Nearest waterfall: deep thunderous body + cascade hiss + close mist spray, strictly 0 beyond 24m.
+    const fallsNorm = Math.max(0, 1 - Math.max(0, fallsDistance) / 24);
     const fallsNearness = fallsNorm * fallsNorm * Math.sqrt(fallsNorm);
-    this.fallsFilter?.frequency.setTargetAtTime(520 + fallsNearness * 2100, t, 0.28);
-    this.falls.setTargetAtTime(0.115 * fallsNearness * forestWeight, t, 0.30);
-    this.fallsBody.setTargetAtTime((cave ? 0.155 : 0.075) * fallsNearness * forestWeight, t, 0.28);
-    this.fallsPan?.setTargetAtTime(fallsPan * 0.68, t, 0.18);
-    this.wind.setTargetAtTime((0.032 + exposure * (0.038 + gust * 0.036)) * forestWeight, t, 0.38);
-    this.leaves.setTargetAtTime((0.014 + (0.048 + lake * 0.055 + exposure * 0.036) * gust) * forestWeight, t, 0.32);
+    this.fallsFilter?.frequency.setTargetAtTime(420 + fallsNearness * 2600, t, 0.25);
+    this.falls.setTargetAtTime(0.11 * fallsNearness * forestWeight, t, 0.25);
+    this.fallsBody.setTargetAtTime((cave ? 0.175 : 0.105) * fallsNearness * forestWeight, t, 0.25);
+    this.fallsSpray?.setTargetAtTime(0.055 * (fallsNearness * fallsNorm) * forestWeight, t, 0.25);
+    this.fallsPan?.setTargetAtTime(fallsPan * 0.72, t, 0.16);
+    // Subtle, airy forest breeze and crisp high canopy leaves without any roaring mid-band swell.
+    this.wind.setTargetAtTime((0.008 + exposure * (0.018 + gentleBreeze * 0.014)) * forestWeight, t, 0.45);
+    this.leaves.setTargetAtTime((0.003 + (0.008 + lake * 0.010 + exposure * 0.012) * gentleBreeze) * forestWeight, t, 0.40);
     const cricketPulse = 0.55 + 0.45 * Math.max(0, Math.sin(t * 5.4) * Math.sin(t * 0.65));
     const insectLevel = rainy || cave ? 0
-      : mood === "twilight" ? 0.019 * cricketPulse
-      : mood === "dusk" ? 0.011 * cricketPulse
-      : mood === "day" ? 0.005 * (0.6 + 0.4 * gust) : 0;
+      : mood === "twilight" ? 0.020 * cricketPulse
+      : mood === "dusk" ? 0.012 * cricketPulse
+      : mood === "day" ? 0.005 * (0.65 + 0.35 * gentleBreeze) : 0;
     this.crickets?.setTargetAtTime(insectLevel * forestWeight, t, 0.35);
-    if (!this.muted && !cave && nearness > 0.32 && lake < 0.5 && t >= this.nextBabble) {
+    if (!this.muted && !cave && nearness > 0.25 && lake < 0.55 && t >= this.nextBabble) {
       this.waterBabble(nearness * (1 - lake * 0.7), pan);
-      this.nextBabble = t + 0.45 + Math.random() * 1.15;
+      this.nextBabble = t + 0.38 + Math.random() * 0.95;
     }
-    if (!this.muted && !cave && lake > 0.28 && t >= this.nextLakeLap) {
+    if (!this.muted && !cave && lake > 0.25 && t >= this.nextLakeLap) {
       this.noise(0.55 + Math.random() * 0.45, 340 + Math.random() * 190, 0.022 * lake, "bandpass", pan * 0.55, this.buffer, 0, this.bridgeFilter);
       this.nextLakeLap = t + 2.2 + Math.random() * 3.1;
     }
@@ -390,11 +396,23 @@ export class WorldSound {
         texture(3800, .140, .032, toe, .002, 1.55);
         break;
       case "shallow":
-        tone(150, 85, .062, .042);
-        texture(1250, .205, .088, .004, .010, .82);
-        texture(2550, .168, .080, toe, .012, .95);
-        tone(740, 980, .024, .032, toe + .018);
-        tone(1120, 1360, .018, .026, toe + .042 + Math.random() * .010);
+        if (fast) {
+          // Energetic running-through-water splash: strong kick thump + wide bright spray + double slosh + droplets
+          tone(240, 105, .115, .062, 0, "triangle");
+          texture(920, .275, .145, .002, .007, .70);
+          texture(2200, .255, .160, .012, .009, .82);
+          texture(3650, .175, .135, toe + .010, .010, .95);
+          tone(680, 1040, .034, .042, toe + .018);
+          tone(1080, 1480, .026, .036, toe + .046 + Math.random() * .014);
+          tone(1450, 1820, .018, .028, toe + .078 + Math.random() * .018);
+        } else {
+          // Gentle slow wading step: soft water parting + mild ripple + crisp droplets
+          tone(165, 92, .064, .048);
+          texture(880, .165, .105, .005, .014, .78);
+          texture(2150, .125, .090, toe, .014, .95);
+          tone(760, 1020, .024, .034, toe + .020);
+          tone(1140, 1390, .017, .026, toe + .048 + Math.random() * .012);
+        }
         break;
       default:
         tone(175, 92, .098, .046, 0, "triangle");
@@ -413,6 +431,61 @@ export class WorldSound {
     // Subtle trailing skip droplets
     setTimeout(() => this.noise(0.14, 2400, 0.16, "bandpass"), 250);
     setTimeout(() => this.noise(0.11, 2650, 0.10, "bandpass"), 510);
+  }
+  swimStroke(fast = false) {
+    if (!this.ctx || !this.running || this.muted) return;
+    this.stepSide = this.stepSide === 1 ? -1 : 1;
+    const pan = this.stepSide * 0.24;
+    const power = fast ? 1.35 : 0.92;
+    this.noise(fast ? 0.22 : 0.30, fast ? 620 : 460, 0.14 * power, "lowpass", pan);
+    this.noise(fast ? 0.18 : 0.24, fast ? 1950 : 1450, 0.085 * power, "bandpass", pan * 0.8, this.buffer, 0.04);
+    this.waterBabble(0.75 * power, pan);
+  }
+  waterJump(fromSwim = false) {
+    if (!this.ctx || !this.running || this.muted) return;
+    const c = this.ctx, t = c.currentTime + 0.005;
+    const power = fromSwim ? 1.15 : 0.95;
+    // Upward water-pull pop
+    const osc = c.createOscillator(), g = c.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(fromSwim ? 210 : 280, t);
+    osc.frequency.exponentialRampToValueAtTime(fromSwim ? 720 : 880, t + 0.11);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.075 * power, t + 0.018);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+    osc.connect(g).connect(this.out);
+    osc.start(t);
+    osc.stop(t + 0.15);
+    this.sources.add(osc);
+    osc.onended = () => { osc.disconnect(); g.disconnect(); this.sources.delete(osc); };
+    // Crisp upward spray burst & dripping droplets
+    this.noise(0.24, 2450, 0.21 * power, "bandpass");
+    this.noise(0.16, 780, 0.12 * power, "lowpass", 0, this.buffer, 0.01);
+    this.noise(0.11, 2900, 0.085 * power, "bandpass", -0.18, this.buffer, 0.14);
+    this.noise(0.09, 3200, 0.062 * power, "bandpass", 0.22, this.buffer, 0.24);
+  }
+  waterLand(impact = 0.7) {
+    if (!this.ctx || !this.running || this.muted) return;
+    const c = this.ctx, t = c.currentTime + 0.005;
+    const k = Math.max(0.45, Math.min(1.25, impact));
+    // Deep downward plunge cavity thump
+    const osc = c.createOscillator(), g = c.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(195, t);
+    osc.frequency.exponentialRampToValueAtTime(62, t + 0.14);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.13 * k, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+    osc.connect(g).connect(this.out);
+    osc.start(t);
+    osc.stop(t + 0.18);
+    this.sources.add(osc);
+    osc.onended = () => { osc.disconnect(); g.disconnect(); this.sources.delete(osc); };
+    // Outward splash body + bright spray + splash-back droplets
+    this.noise(0.32, 860, 0.24 * k, "lowpass");
+    this.noise(0.38, 2550, 0.28 * k, "bandpass", 0, this.buffer, 0.012);
+    this.noise(0.15, 2250, 0.13 * k, "bandpass", -0.25, this.buffer, 0.14);
+    this.noise(0.12, 2750, 0.095 * k, "bandpass", 0.28, this.buffer, 0.26);
   }
   shutter() {
     if (!this.ctx || !this.running) return;

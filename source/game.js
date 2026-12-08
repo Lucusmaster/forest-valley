@@ -50,8 +50,7 @@ const waterfallRealm = {
 };
 const veilPosition = new Vector3().fromArray(waterfallVeil);
 const ridge = sites.find((site) => site.id === "ridge");
-const [fallsZ] = waterfalls[1];
-const fallsX = riverX(fallsZ) + riverHalfWidth(fallsZ) - 1;
+const waterfallPoints = waterfalls.map(([z]) => [riverX(z) + riverHalfWidth(z) - 1, z]);
 const collisionCell = 4;
 const cellIndex = (position) => Math.floor(position / collisionCell);
 const cellKey = (x, z) => x + "," + z;
@@ -182,6 +181,8 @@ export class ValleyGame {
     this.hudActiveUntil = 4.5;
     this.last = 0;
     this.stepDist = 0;
+    this.swimDist = 0;
+    this.wasSwimming = false;
     this.splashAt = -10;
     this.momentAt = { dew: -10, chime: -10 };
     this.soundAt = -1;
@@ -947,9 +948,11 @@ export class ValleyGame {
     if (this.swimCtrl?.swimming) {
       this.verticalSpeed = Math.max(this.verticalSpeed, this.swimCtrl.cfg.vaultImpulse);
       this.grounded = false;
+      this.audio.waterJump(true);
       return;
     }
     if (!this.grounded) return;
+    if (this.isStandingInWater()) this.audio.waterJump(false);
     this.social?.stand();
     this.sitting = false;
     this.setListening(false);
@@ -1450,6 +1453,13 @@ export class ValleyGame {
       if (this.record(id, stage)) this.showDiscovery(entryById[id].name, entryById[id].note);
     }
   }
+  isStandingInWater(x = this.x, z = this.z) {
+    if (this.inWaterfallRealm()) return false;
+    if (bridgeDeck(x, z) !== null || onFishingDeck(x, z) ||
+      boardwalkDeck(x, z) !== null || canopyDeck(x, z) !== null ||
+      caveDeck(x, z) !== null || stoneDeck(x, z) !== null) return false;
+    return Boolean(this.swimCtrl?.wading) || bankDistance(x, z) < .45;
+  }
   footstep(fast = false) {
     if (this.inWaterfallRealm()) { this.audio.step("stone", fast); return; }
     const { x, z } = this;
@@ -1458,7 +1468,7 @@ export class ValleyGame {
     if (bridgeDeck(x, z) !== null || onFishingDeck(x, z) ||
       boardwalkDeck(x, z) !== null || canopyDeck(x, z) !== null) surface = "wood";
     else if (caveDeck(x, z) !== null || stoneDeck(x, z) !== null) surface = "stone";
-    else if (bank < .45) surface = "shallow";
+    else if (this.swimCtrl?.wading || bank < .45) surface = "shallow";
     else if (nearPath(x, z) < 1.45) surface = "earth";
     else if (bank < 3.6) surface = "stone";
     else if (this.scene.canopyCover(x, z) > .42) surface = "leaves";
@@ -1477,10 +1487,16 @@ export class ValleyGame {
       clamp((this.feetY - 5) / 12, 0, 1),
       Math.exp(-Math.hypot(x - ridge.x, z - ridge.z) / 13),
     );
-    const streamDistance = Math.max(0, bankDistance(x, z) + 3.3);
-    const fallX = fallsX - x, fallZ = fallsZ - z;
-    const fallsDistance = Math.hypot(fallX, fallZ);
-    const fallsPan = (fallX * rightX + fallZ * rightZ) / Math.max(1, fallsDistance);
+    const streamDistance = Math.max(0, bankDistance(x, z));
+    let fallsDistance = Infinity, fallsPan = 0;
+    for (const [fx, fz] of waterfallPoints) {
+      const fdx = fx - x, fdz = fz - z;
+      const dist = Math.hypot(fdx, fdz);
+      if (dist < fallsDistance) {
+        fallsDistance = dist;
+        fallsPan = (fdx * rightX + fdz * rightZ) / Math.max(1, dist);
+      }
+    }
     const mood = this.scene.getAtmosphere().audioMood;
     const lake = lakeStillness(z) * Math.exp(-streamDistance / 13);
     const [fireX, fireZ] = campPoints.fire;
@@ -1991,6 +2007,14 @@ export class ValleyGame {
           this.footstep(fast);
           this.stepDist -= stepLength;
         }
+      } else if (this.swimCtrl.swimming) {
+        const moved = Math.hypot(this.x - x, this.z - z);
+        const strokeLength = fast ? 1.85 : 2.35;
+        this.swimDist += moved;
+        if (moved > 0 && this.swimDist >= strokeLength) {
+          this.audio.swimStroke(fast);
+          this.swimDist -= strokeLength;
+        }
       }
     }
     const updraftLiftY = inRealm && !pilotingRaft ? (realmFx?.updraftLiftY ?? 0) : 0;
@@ -2015,10 +2039,15 @@ export class ValleyGame {
         timeSec: this.time,
       });
       if (swimRes?.swimming) {
+        if (!this.wasSwimming && !this.grounded && this.verticalSpeed < -1.2) {
+          this.audio.waterLand(Math.min(1.25, Math.max(0.55, Math.abs(this.verticalSpeed) / 6.2)));
+        }
+        this.wasSwimming = true;
         this.feetY = swimRes.feetY;
         this.verticalSpeed = swimRes.verticalSpeed;
         this.grounded = swimRes.grounded;
       } else if (!this.grounded) {
+        this.wasSwimming = false;
         if (updraftLiftY > 0) {
           this.verticalSpeed += (updraftLiftY - this.verticalSpeed) * Math.min(1, dt * 6);
         } else {
@@ -2033,8 +2062,11 @@ export class ValleyGame {
           if (!this.reduceMotion.matches) this.landingDip = Math.max(this.landingDip, 0.065 * impact);
           this.jumpButton.setAttribute("aria-pressed", "false");
           this.stepDist = 0;
-          this.footstep();
+          if (this.isStandingInWater()) this.audio.waterLand(Math.max(0.55, impact));
+          else this.footstep();
         }
+      } else {
+        this.wasSwimming = false;
       }
     }
     const comfort = this.reduceMotion.matches;
