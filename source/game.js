@@ -14,7 +14,14 @@ import { instrumentMidi, ValleyInstrument } from "./instrument.js";
 import { CompanionFocus, evaluateFocusShot, focusDrift, focusDurations, focusFrameInterval, focusPresets, restCameraDrift, retreatMinutes, retreatPresets } from "./companion-focus.js";
 import { bgmTracks, defaultFocusTrack, focusPlaylist, trackById, ValleyMusicPlayer } from "./music-library.js";
 import { conchPoints, validateConchMelody } from "./sound-conch.js";
-import { normalizeWeather, weatherLabels } from "./weather.js";
+import {
+  computeScheduledWeather,
+  normalizeWeather,
+  ROOM_WEATHER_COOLDOWN_MIN_PEERS,
+  ROOM_WEATHER_COOLDOWN_MS,
+  weatherLabels,
+  weatherTimeSlot,
+} from "./weather.js";
 import { icon } from "./icons.js";
 import { drawMap } from "./map.js";
 import { slideStep } from "./movement.js";
@@ -86,6 +93,7 @@ export class ValleyGame {
     this.onPause = onPause;
     this.onMap = onMap;
     this.onMoodChange = options.onMoodChange;
+    this.onWeatherChange = options.onWeatherChange;
     this.onPaperBoat = options.onPaperBoat;
     this.onCamp = options.onCamp;
     this.onCardStand = options.onCardStand;
@@ -140,6 +148,11 @@ export class ValleyGame {
       },
       setAtmosphere: (id, instant = true) => this.scene.setAtmosphere(id, instant),
       setWeather: (id) => this.setWeather(id),
+      getWeatherState: () => ({
+        current: this.save.data.weather.current,
+        peerCount: this.roomPeerCount(),
+        cooldownRemainingMs: this.weatherCooldownRemainingMs(),
+      }),
       triggerThunder: (azimuth = 0) => this.scene.triggerThunder(this.time, azimuth),
       setQuality: (mode) => this.scene.setQuality(mode),
       getPlayerState: () => ({
@@ -183,6 +196,11 @@ export class ValleyGame {
     this.stepDist = 0;
     this.swimDist = 0;
     this.wasSwimming = false;
+    this.weatherCooldownUntil = 0;
+    this.serverPeerCount = 0;
+    this.lastAutoWeatherSlot = weatherTimeSlot();
+    this.manualWeatherSlot = -1;
+    this.nextWeatherCheckAt = 0;
     this.splashAt = -10;
     this.momentAt = { dew: -10, chime: -10 };
     this.soundAt = -1;
@@ -398,16 +416,78 @@ export class ValleyGame {
     this.save.schedule();
     return true;
   }
-  setWeather(id) {
+  roomPeerCount() {
+    const localCount = 1 + (this.social?.room?.peers?.size ?? 0);
+    return Math.max(localCount, this.serverPeerCount || 0);
+  }
+  weatherCooldownRemainingMs(now = Date.now()) {
+    if (this.roomPeerCount() < ROOM_WEATHER_COOLDOWN_MIN_PEERS) return 0;
+    return Math.max(0, this.weatherCooldownUntil - now);
+  }
+  setWeather(id, { fromRemote = false, auto = false } = {}) {
     id = normalizeWeather(id);
-    if (!id || this.save.data.weather.current === id) return;
+    if (!id) return { ok: false, reason: "invalid" };
+    const now = Date.now();
+    if (!fromRemote && !auto) {
+      const remainingMs = this.weatherCooldownRemainingMs(now);
+      if (remainingMs > 0) {
+        const sec = Math.ceil(remainingMs / 1000);
+        this.showDiscovery("切换天气冷却中", `房间人数超过 3 人，请等待 ${sec} 秒后再切换天气`);
+        return { ok: false, reason: "cooldown", remainingMs };
+      }
+      if (this.save.data.weather.current === id) return { ok: true, weather: id };
+      if (this.roomPeerCount() >= ROOM_WEATHER_COOLDOWN_MIN_PEERS) {
+        this.weatherCooldownUntil = now + ROOM_WEATHER_COOLDOWN_MS;
+      }
+      this.manualWeatherSlot = weatherTimeSlot(now);
+      this.social?.event("weather-change", { weather: id });
+    } else if (this.save.data.weather.current === id) {
+      return { ok: true, weather: id };
+    }
     this.save.data.weather.current = id;
     if (id === "rain" || id === "thunder") recordVisitMoment(this.save, "rain-visit");
     this.updateAcousticZone();
     this.save.schedule();
     this.scene.setWeather(id, this.time);
     this.updateBearing();
+    this.onWeatherChange?.(id);
     if (!this.running) this.renderPreview();
+    return { ok: true, weather: id };
+  }
+  applyRemoteWeather(event) {
+    const next = normalizeWeather(event?.weather);
+    if (!next) return;
+    const now = Date.now();
+    if (event.weatherState) {
+      if (Number.isFinite(event.weatherState.peerCount)) this.serverPeerCount = event.weatherState.peerCount;
+      if (Number.isFinite(event.weatherState.cooldownMs) && event.weatherState.cooldownMs > 0) {
+        this.weatherCooldownUntil = now + event.weatherState.cooldownMs;
+      }
+    } else if (this.roomPeerCount() >= ROOM_WEATHER_COOLDOWN_MIN_PEERS) {
+      this.weatherCooldownUntil = now + ROOM_WEATHER_COOLDOWN_MS;
+    }
+    this.manualWeatherSlot = weatherTimeSlot(now);
+    const changed = this.save.data.weather.current !== next;
+    this.setWeather(next, { fromRemote: true });
+    if (changed) this.showDiscovery("房间天气已同步", `当前天气 · ${weatherLabels[next] ?? next}`);
+  }
+  checkAutoWeather() {
+    if (this.time < this.nextWeatherCheckAt) return;
+    this.nextWeatherCheckAt = this.time + 5;
+    const now = Date.now();
+    const slot = weatherTimeSlot(now);
+    if (slot === this.lastAutoWeatherSlot) return;
+    this.lastAutoWeatherSlot = slot;
+    if (slot === this.manualWeatherSlot) return;
+    this.manualWeatherSlot = -1;
+    // When connected to an authoritative WS room, room-sync/pong handles unified auto transitions.
+    const conn = this.social?.room?.connectionInfo?.();
+    if (conn?.kind === "ws" && conn.status === "open") return;
+    const scheduled = computeScheduledWeather(now);
+    if (scheduled && scheduled !== this.save.data.weather.current) {
+      this.setWeather(scheduled, { auto: true });
+      this.showDiscovery("天色渐转", `天气自然切换为 · ${weatherLabels[scheduled] ?? scheduled}`);
+    }
   }
   sendBoat(petal = false) {
     const { x, z } = this;
@@ -1053,6 +1133,25 @@ export class ValleyGame {
   }
   syncRealm(message) {
     this.jamSync.applyServerSync(message);
+    if (message?.type === "weather-rejected") {
+      const now = Date.now();
+      if (Number.isFinite(message.remainingMs)) this.weatherCooldownUntil = now + message.remainingMs;
+      if (Number.isFinite(message.weatherState?.peerCount)) this.serverPeerCount = message.weatherState.peerCount;
+      if (message.weatherState?.current) this.setWeather(message.weatherState.current, { fromRemote: true });
+      const sec = Math.max(1, Math.ceil((message.remainingMs || 0) / 1000));
+      this.showDiscovery("切换天气冷却中", `房间人数超过 3 人，请等待 ${sec} 秒后再切换天气`);
+      return;
+    }
+    if (message?.weatherState) {
+      const now = Date.now();
+      if (Number.isFinite(message.weatherState.peerCount)) this.serverPeerCount = message.weatherState.peerCount;
+      this.weatherCooldownUntil = Number.isFinite(message.weatherState.cooldownMs) && message.weatherState.cooldownMs > 0
+        ? now + message.weatherState.cooldownMs
+        : 0;
+      if (message.weatherState.current && message.weatherState.current !== this.save.data.weather.current) {
+        this.setWeather(message.weatherState.current, { fromRemote: true });
+      }
+    }
     if (!message.realmState) return;
     if (this.scene.secretRealm) this.scene.secretRealm.store.applyRemoteSnapshot(message.realmState);
     else {
@@ -2135,6 +2234,7 @@ export class ValleyGame {
       } else if (this.listeningSpot === "bridge") this.unlockWorldSound("bridge-creek", "溪谷桥下水声");
     }
     if (this.activeSeason !== resolveSeason(this.save.data.season)) this.setSeason(this.save.data.season);
+    this.checkAutoWeather();
     if (draw) this.scene.render(this.time, dt, groundSpeed, elapsed * 1000);
     this.updateSound();
     this.updateHud(dt);

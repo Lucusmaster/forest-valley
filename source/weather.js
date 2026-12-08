@@ -2,6 +2,25 @@ export const weatherLabels = {
   sunny: "晴朗", cloudy: "多云", rain: "下雨", wind: "大风", fog: "起雾", thunder: "闷雷"
 };
 
+export const WEATHER_SLOT_MS = 10 * 60 * 1000;
+export const ROOM_WEATHER_COOLDOWN_MS = 10_000;
+export const ROOM_WEATHER_COOLDOWN_MIN_PEERS = 4; // Triggered when room population > 3
+
+const WEATHER_SCHEDULE = [
+  "sunny", "cloudy", "wind", "sunny",
+  "rain", "fog", "cloudy", "sunny",
+  "thunder", "rain", "fog", "sunny",
+];
+
+export function weatherTimeSlot(nowMs = Date.now()) {
+  return Math.floor(Math.max(0, nowMs) / WEATHER_SLOT_MS);
+}
+
+export function computeScheduledWeather(nowMs = Date.now()) {
+  const slot = weatherTimeSlot(nowMs);
+  return WEATHER_SCHEDULE[slot % WEATHER_SCHEDULE.length];
+}
+
 export const WEATHER_PROFILES = {
   sunny: {
     cloudCover: 0.28,

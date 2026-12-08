@@ -12,6 +12,21 @@ export const MAX_MESSAGE_BYTES = 2048;
 export const RATE_LIMIT_WINDOW_MS = 1000;
 export const RATE_LIMIT_MAX_MSGS = 30;
 export const NOTE_RATE_LIMIT_MAX = 6;
+export const WEATHER_SLOT_MS = 10 * 60 * 1000;
+export const WEATHER_COOLDOWN_MS = 10_000;
+export const WEATHER_COOLDOWN_PEERS_THRESHOLD = 3; // Cooldown applies when peers.size > 3
+
+const VALID_WEATHERS = new Set(["sunny", "cloudy", "rain", "wind", "fog", "thunder"]);
+const WEATHER_SCHEDULE = [
+  "sunny", "cloudy", "wind", "sunny",
+  "rain", "fog", "cloudy", "sunny",
+  "thunder", "rain", "fog", "sunny",
+];
+
+export function computeScheduledWeather(nowMs) {
+  const slot = Math.floor(Math.max(0, nowMs) / WEATHER_SLOT_MS);
+  return WEATHER_SCHEDULE[slot % WEATHER_SCHEDULE.length];
+}
 
 export const ALLOWED_TYPES = new Set([
   "hello",
@@ -27,6 +42,8 @@ export const ALLOWED_TYPES = new Set([
   "instrument-note",
   "ritual",
   "ping",
+  // Room-wide unified weather sync
+  "weather-change",
   // Secret Realm collaborative puzzle events
   "realm-water",
   "realm-mirror",
@@ -69,6 +86,34 @@ export class ValleyRoomHub {
       },
       starChamberOpened: false,
     };
+    const initNow = this.now();
+    this.weatherState = {
+      current: computeScheduledWeather(initNow),
+      updatedAt: initNow,
+      manualSlot: -1,
+      cooldownUntil: 0,
+    };
+  }
+
+  getWeatherSnapshot(now = this.now()) {
+    const slot = Math.floor(Math.max(0, now) / WEATHER_SLOT_MS);
+    if (this.weatherState.manualSlot !== slot) {
+      const scheduled = computeScheduledWeather(now);
+      if (this.weatherState.current !== scheduled) {
+        this.weatherState.current = scheduled;
+        this.weatherState.updatedAt = now;
+      }
+      this.weatherState.manualSlot = -1;
+    }
+    const cooldownActive = this.peers.size > WEATHER_COOLDOWN_PEERS_THRESHOLD;
+    const cooldownMs = cooldownActive ? Math.max(0, this.weatherState.cooldownUntil - now) : 0;
+    return {
+      current: this.weatherState.current,
+      updatedAt: this.weatherState.updatedAt,
+      peerCount: this.peers.size,
+      cooldownUntil: cooldownActive ? this.weatherState.cooldownUntil : 0,
+      cooldownMs,
+    };
   }
 
   get size() {
@@ -107,12 +152,13 @@ export class ValleyRoomHub {
       windowStart: now,
     });
 
-    // Send room beat clock + current secret realm snapshot immediately on join
+    // Send room beat clock + current secret realm & weather snapshot immediately on join
     this.sendJson(socket, {
       type: "room-sync",
       serverNow: now,
       jamClock: this.jamClock,
       realmState: this.realmState,
+      weatherState: this.getWeatherSnapshot(now),
       ts: now,
     });
 
@@ -157,6 +203,7 @@ export class ValleyRoomHub {
         serverNow: now,
         jamClock: this.jamClock,
         realmState: this.realmState,
+        weatherState: this.getWeatherSnapshot(now),
         ts: now,
       });
       return true;
@@ -203,6 +250,26 @@ export class ValleyRoomHub {
       }
     } else if (data.type === "realm-star-chamber") {
       this.realmState.starChamberOpened = true;
+    } else if (data.type === "weather-change") {
+      const nextWeather = typeof data.weather === "string" ? data.weather.trim().toLowerCase() : "";
+      if (!VALID_WEATHERS.has(nextWeather)) return false;
+      const needCooldown = this.peers.size > WEATHER_COOLDOWN_PEERS_THRESHOLD;
+      if (needCooldown && now < this.weatherState.cooldownUntil) {
+        this.sendJson(sender.socket, {
+          type: "weather-rejected",
+          reason: "cooldown",
+          remainingMs: this.weatherState.cooldownUntil - now,
+          weatherState: this.getWeatherSnapshot(now),
+          ts: now,
+        });
+        return false;
+      }
+      this.weatherState.current = nextWeather;
+      this.weatherState.updatedAt = now;
+      this.weatherState.manualSlot = Math.floor(Math.max(0, now) / WEATHER_SLOT_MS);
+      this.weatherState.cooldownUntil = needCooldown ? now + WEATHER_COOLDOWN_MS : 0;
+      data.weather = nextWeather;
+      data.weatherState = this.getWeatherSnapshot(now);
     }
 
     data.peerId = peerId;

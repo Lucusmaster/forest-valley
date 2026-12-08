@@ -296,7 +296,8 @@ export function mountValleySocial(game, world) {
     onState: (data, now) => remote.receive(data, now),
     onLeave(id) { remote.setLit(id, false); remote.remove(id); chat.remove(id); removeBubbles(id); tags.get(id)?.remove(); tags.delete(id); },
     onEvent(data, peer, now) {
-      if (data.type.startsWith("realm-")) game.applyRealmEvent(data);
+      if (data.type === "weather-change") game.applyRemoteWeather(data);
+      else if (data.type.startsWith("realm-")) game.applyRealmEvent(data);
       else if (peer.realmId === state().realmId) chat.receive(data, peer, now);
     },
   });

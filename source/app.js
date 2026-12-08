@@ -973,7 +973,7 @@ function pause(message = "", { keepAudio = true } = {}) {
     '<div class="pause-section"><div class="pause-head"><span>溪谷四季</span></div><div class="pause-pills season-pills">' + seasonButtons + '</div></div>' +
     '<div class="pause-section"><div class="pause-head"><span>溪谷天气</span><button id="weather-sync" type="button" class="pause-toggle">同步主站心情天气</button></div><div class="pause-pills weather-pills">' +
     Object.entries(weatherLabels).map(([id, label]) => '<button type="button" data-weather="' + id + '">' + label + '</button>').join("") +
-    '</div></div><div class="pause-section">' + volumeSettings + '</div><div class="menu-buttons map-continue"><button id="reset-valley" type="button">重置溪谷记录</button></div>',
+    '</div><p id="weather-cd-hint" class="small" style="margin:6px 0 0;opacity:.78"></p></div><div class="pause-section">' + volumeSettings + '</div><div class="menu-buttons map-continue"><button id="reset-valley" type="button">重置溪谷记录</button></div>',
   );
   const focusSection = document.createElement("div");
   focusSection.className = "pause-section";
@@ -1073,10 +1073,22 @@ function updateWeatherControls() {
   $("#weather-sync").setAttribute("aria-pressed", String(save.data.weather.syncWithHost));
   body.querySelectorAll("[data-weather]").forEach(button =>
     button.setAttribute("aria-pressed", String(button.dataset.weather === save.data.weather.current)));
+  const hint = $("#weather-cd-hint");
+  if (hint && game) {
+    const cd = game.weatherCooldownRemainingMs?.() ?? 0;
+    hint.textContent = cd > 0
+      ? `房间人数超过 3 人，请等待 ${Math.ceil(cd / 1000)} 秒后再切换天气`
+      : "天气会随时间自然流转，同房间旅人共享当前天气";
+  }
 }
 function applyWeather(id) {
-  if (game) game.setWeather(id);
-  else if (save.data.weather.current !== id) {
+  if (game) {
+    const res = game.setWeather(id);
+    if (res && !res.ok && res.reason === "cooldown" && modal === "pause") {
+      const hint = $("#weather-cd-hint");
+      if (hint) hint.textContent = `房间人数超过 3 人，请等待 ${Math.max(1, Math.ceil((res.remainingMs || 0) / 1000))} 秒后再切换天气`;
+    }
+  } else if (save.data.weather.current !== id) {
     save.data.weather.current = id;
     save.schedule();
   }
@@ -1441,6 +1453,9 @@ function enter() {
       onMoodChange: (state) => {
         prefs.atmosphere = state.id;
         savePrefs();
+      },
+      onWeatherChange: () => {
+        updateWeatherControls();
       },
     });
     game.resizeMinimap();

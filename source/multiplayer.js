@@ -1,8 +1,9 @@
 export const DEFAULT_ROOM = "valley-public-01";
 export const PEER_TIMEOUT = 8000;
 const channelName = room => `xinyu-valley-room:${room}`;
-const realmEvents = new Set(["realm-water", "realm-mirror", "realm-brazier", "realm-seal", "realm-star-chamber"]);
+const realmEvents = new Set(["realm-water", "realm-mirror", "realm-brazier", "realm-seal", "realm-star-chamber", "weather-change"]);
 const events = new Set([...realmEvents, "call", "wave", "light-offer", "light-accept", "companion-offer", "companion-accept", "chat", "instrument-note", "ritual"]);
+const weathers = new Set(["sunny", "cloudy", "rain", "wind", "fog", "thunder"]);
 const rituals = new Set(["boat", "river-lantern", "sky-lantern", "bamboo", "skip", "mushroom", "fish"]);
 const instruments = new Set(["kalimba", "flute", "harp", "ocarina", "handpan"]);
 const short = (value, length) => typeof value === "string" ? value.trim().slice(0, length) : "";
@@ -213,6 +214,9 @@ function decode(data) {
   if (type === "realm-brazier" && /^west_brazier_[1-3]$/.test(data.brazierId)) return { ...base, brazierId: data.brazierId };
   if (type === "realm-seal" && ["eastTide", "westMist", "northEcho"].includes(data.seal)) return { ...base, seal: data.seal };
   if (type === "realm-star-chamber") return base;
+  if (type === "weather-change" && weathers.has(data.weather)) {
+    return { ...base, weather: data.weather, ...(data.weatherState && typeof data.weatherState === "object" ? { weatherState: data.weatherState } : {}) };
+  }
   const target = short(data.target, 64);
   if (type === "chat" && (data.scope === "bench" || data.scope === "companion")) {
     return { ...base, target, scope: data.scope, seatGroup: short(data.seatGroup, 24), text: short(data.text, 100) };
@@ -287,7 +291,7 @@ export class ValleyMultiplayer {
     }
   }
   receive(raw) {
-    if (this.transport?.kind === "ws" && (raw?.type === "pong" || raw?.type === "room-sync")) {
+    if (this.transport?.kind === "ws" && (raw?.type === "pong" || raw?.type === "room-sync" || raw?.type === "weather-rejected")) {
       this.onSync?.(raw);
       return;
     }
