@@ -120,8 +120,12 @@ export class ValleyGame {
     this.mountScene(options.atmosphere);
     window.__VALLEY_DEBUG__ = {
       startPerformanceCapture: (options) => this.scene.performanceCapture.start(options),
-      getPerformanceCapture: () => this.scene.performanceCapture.snapshot(),
+      getPerformanceCapture: (options) => this.scene.performanceCapture.snapshot(options),
+      getShadowDepthWarmup: () => this.scene.shadowDepthWarmup.stats(),
       stopPerformanceCapture: () => this.scene.performanceCapture.stop(),
+      setMoonLakePrototype: (enabled) => this.scene.setMoonLakePrototype(enabled),
+      getMoonLakeReflectionCoverage: () => this.scene.getMoonLakeReflectionCoverage(),
+      setMainSceneStaticBatch: (enabled, options) => this.scene.setMainSceneStaticBatch(enabled, options),
       getStats: () => ({ ...this.scene.getStats(), inEchoCave:this.inEchoCave, secretRealm:this.secretRealm?.id ?? null,
         startupTiming: { stage1Ms: this.stage1Ms ?? null, stage2Ms: this.scene.getStage2Ms() },
         navTarget: this.save.data.navTarget, acousticZone: this.acousticZone,
@@ -326,7 +330,7 @@ export class ValleyGame {
         this.scene.pulse(this.fishing.spot.target.x, this.fishing.spot.target.z, phase === "bite" ? .44 : .30);
       }
     }, fishingAccount);
-    this.restoreProgress();
+    this.restoreProgress(!this.scene.shadowDepthWarmup.enabled);
     this.bind();
     this.scene.mountMultiplayer(this).then(social => { this.social = social; }).catch(error => console.warn("Valley multiplayer unavailable", error));
   }
@@ -388,7 +392,7 @@ export class ValleyGame {
     this.audio.playNote(69, "kalimba");
     this.showDiscovery("天灯已乘风", "看它缓缓升过山脊。");
   }
-  restoreProgress() {
+  restoreProgress(render = true) {
     this.activeSeason = resolveSeason(this.save.data.season);
     this.scene.setSeason(this.save.data.season);
     this.instrument.setActive(false);
@@ -407,7 +411,7 @@ export class ValleyGame {
     this.scene.clearProgressEffects();
     this.scene.setWeather(normalizeWeather(this.save.data.weather.current) || "sunny", this.time);
     this.reset(this.save.data.lastPos);
-    this.scene.render(this.time, 0, 0);
+    if (render) this.scene.render(this.time, 0, 0);
   }
   refreshCloudProgress() {
     this.discovered = new Set(this.save.data.discoveredSites.filter(id => discoverySites.some(site => site.id === id)));

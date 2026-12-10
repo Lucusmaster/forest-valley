@@ -1253,6 +1253,20 @@ export function createSurfaceKit(
       reach.setIndex(indices.slice(first * across * 6, last * across * 6).map(index => index - begin));
       const mesh = new T.Mesh(reach, material);
       mesh.renderOrder = 2;
+      if (mirror && !mobile) {
+        // Bounds use the original vertices. Overlap the end row so every triangle is covered.
+        const position = reach.getAttribute("position");
+        const point = new T.Vector3();
+        mesh.userData.reflectionBounds = [];
+        for (let row = first; row < last; row += 12) {
+          const box = new T.Box3();
+          const endRow = Math.min(row + 12, last);
+          for (let i = (row - first) * stride; i < (endRow - first + 1) * stride; i++) {
+            box.expandByPoint(point.fromBufferAttribute(position, i));
+          }
+          mesh.userData.reflectionBounds.push(box.expandByScalar(.001));
+        }
+      }
       water.add(mesh);
     }
     scene.add(water);

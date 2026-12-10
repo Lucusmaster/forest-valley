@@ -2024,6 +2024,7 @@ export function addLakeGrove(parent, mobile, tracked) {
   const bark = new T.MeshLambertMaterial({ color: 0x70604b });
   const foliage = new T.MeshLambertMaterial({ color: 0xabbc85, flatShading: true });
   const flowers = new T.MeshLambertMaterial({ color: 0xffdfac });
+  const banks = [];
   for (const resource of [trunk,crown,bloom,bark,foliage,flowers]) tracked.add(resource);
   function instances(geometry, material, positions, shadow) {
     const mesh = new T.InstancedMesh(geometry, material, positions.length);
@@ -2040,6 +2041,7 @@ export function addLakeGrove(parent, mobile, tracked) {
     mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
     parent.add(mesh);
+    return mesh;
   }
   for (const side of [-1,1]) {
     const stems = [], crowns = [], flowersAt = [];
@@ -2064,8 +2066,41 @@ export function addLakeGrove(parent, mobile, tracked) {
       flowersAt.push([x,y+height*.5,z,.09,height*.20,.09,0,.27],
         [x,y+height,z,.29,.39,.29,random()*6,index%5 ? .13 : .86]);
     }
-    instances(trunk,bark,stems,true);
-    instances(crown,foliage,crowns,true);
-    instances(bloom,flowers,flowersAt,false);
+    banks.push([
+      instances(trunk,bark,stems,true),
+      instances(crown,foliage,crowns,true),
+      instances(bloom,flowers,flowersAt,false),
+    ]);
   }
+  let batches;
+  return {
+    setBatchEnabled(enabled) {
+      if (enabled && !batches) {
+        batches = banks[0].flatMap((west, index) => {
+          const east = banks[1][index];
+          if (!west.instanceColor || !east.instanceColor || west.layers.mask !== east.layers.mask) return [];
+          const batch = new T.InstancedMesh(west.geometry, west.material, west.count + east.count);
+          batch.name = "Moon Lake two-bank static batch";
+          batch.instanceMatrix.array.set(west.instanceMatrix.array);
+          batch.instanceMatrix.array.set(east.instanceMatrix.array, west.count * 16);
+          const colors = new Float32Array(batch.count * 3);
+          colors.set(west.instanceColor.array);
+          colors.set(east.instanceColor.array, west.count * 3);
+          batch.instanceColor = new T.InstancedBufferAttribute(colors, 3);
+          batch.layers.mask = west.layers.mask;
+          batch.castShadow = west.castShadow;
+          batch.receiveShadow = west.receiveShadow;
+          batch.computeBoundingSphere();
+          tracked.add(batch);
+          parent.add(batch);
+          return [{ west, east, batch }];
+        });
+      }
+      for (const { west, east, batch } of batches ?? []) {
+        west.visible = east.visible = !enabled;
+        batch.visible = enabled;
+      }
+      return enabled ? batches.length : 0;
+    },
+  };
 }

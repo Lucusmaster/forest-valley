@@ -644,6 +644,7 @@ export function addSouthValley(scene, { tracked, surfaces, amberGlass, mobile, a
   let pavilionBodyMounted = false, pavilionRoofMounted = false, landingMounted = false;
   let groveMounted = false, pagodaMounted = false, pagodaDetailsMounted = false;
   let wetland, mist, life, pagoda, teaFx, updateTeaSteam, rippleTime;
+  let useShoreBatches = false, lakeGrove;
   detailFxGroup.add(lake);
   const bounds = [[lake, moonLakeZ-14, worldEdge.south, 59],
     [shore, moonLakeZ-24, worldEdge.south, 58]].map(([group, start, end, distance]) => ({ group, distance,
@@ -692,7 +693,8 @@ export function addSouthValley(scene, { tracked, surfaces, amberGlass, mobile, a
   const mountLakeGrove = () => {
     if (groveMounted) return;
     groveMounted = true;
-    addLakeGrove(shore, mobile, tracked);
+    lakeGrove = addLakeGrove(shore, mobile, tracked);
+    if (useShoreBatches) lakeGrove.setBatchEnabled(true);
   };
   const mountPagoda = () => {
     if (pagodaMounted) return;
@@ -720,6 +722,10 @@ export function addSouthValley(scene, { tracked, surfaces, amberGlass, mobile, a
   };
   let tier = 0;
   return {
+    setStaticBatchEnabled(enabled) {
+      useShoreBatches = enabled;
+      return lakeGrove?.setBatchEnabled(enabled) ?? 0;
+    },
     mountPavilionBody,
     mountPavilionRoof,
     mountLanding,

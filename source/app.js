@@ -1420,7 +1420,7 @@ function skyLantern() {
   appendButton("继续探索", dismiss);
 }
 
-function enter() {
+async function enter() {
   if (disposed || game) return;
   const startedAt = performance.now();
   promoteVisitMemory(save);
@@ -1452,6 +1452,7 @@ function enter() {
       atmosphere: prefs.atmosphere,
       autoCycle: prefs.autoCycle,
       quality: prefs.quality,
+      shadowDepthWarmup: new URLSearchParams(location.search).get("shadowDepthWarmup") === "1",
       bgm: prefs.bgm,
       lookSensitivity: prefs.lookSensitivity,
       onMoodChange: (state) => {
@@ -1463,6 +1464,12 @@ function enter() {
       },
     });
     game.resizeMinimap();
+    if (game.scene.shadowDepthWarmup.enabled) {
+      const loadingGame = game;
+      await game.scene.shadowDepthWarmup.beforeFirstFrame();
+      if (game !== loadingGame || loadingGame.disposed) return;
+      game.scene.render(game.time, 0, 0);
+    }
     const isRetreat = retreatParam === "lakeside" || retreatParam === "campfire";
     game.resume(!isRetreat, isRetreat ? () => game.startRetreat(retreatParam) : undefined);
     const stage1Ms = game.stage1Ms = performance.now() - startedAt;

@@ -103,7 +103,7 @@ export function createRenderProfiler(renderer, now = () => performance.now()) {
     if (shadowMap?.render === timedShadowRender) shadowMap.render = originalShadowRender;
   }
 
-  function snapshot() {
+  function snapshot({ includeFrames = false } = {}) {
     poll();
     const passes = {};
     for (const name of PASSES) {
@@ -140,6 +140,20 @@ export function createRenderProfiler(renderer, now = () => performance.now()) {
       drawCalls: summarize(rows.map(frame => frame.calls)),
       triangles: summarize(rows.map(frame => frame.triangles)),
       passes,
+      ...(includeFrames && {
+        frames: rows.map(frame => ({
+          start: frame.start,
+          frameMs: frame.frameMs,
+          tickCpuMs: frame.tickMs ?? null,
+          renderCpuMs: frame.cpuMs,
+          passes: Object.fromEntries(Object.entries(frame.passes).map(([name, pass]) => [name, {
+            cpuMs: pass.cpuMs,
+            gpuMs: pass.gpuValid && !pass.pending ? pass.gpuMs : null,
+            calls: pass.calls,
+            triangles: pass.triangles,
+          }])),
+        })),
+      }),
     };
   }
 

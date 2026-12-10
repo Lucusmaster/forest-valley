@@ -378,8 +378,53 @@ export function buildGardenBridge(scene, surfaces, materials, colliders, registe
   }
   freezeLocalTransform(group);
   scene.add(group);
+  const postClones = [], postBatches = [];
+  let batchPosts = false;
+  function setPostBatchEnabled(enabled) {
+    batchPosts = enabled;
+    if (enabled && postClones.length && !postBatches.length) {
+      const copies = new Map();
+      for (const clone of postClones) {
+        clone.updateWorldMatrix(true, true);
+        clone.traverse(mesh => {
+          if (!mesh.isMesh) return;
+          const material = mesh.material;
+          if (mesh.isSkinnedMesh || mesh.isInstancedMesh || Array.isArray(material) ||
+              material.transparent || mesh.morphTargetInfluences || !mesh.visible ||
+              material.onBeforeCompile !== T.Material.prototype.onBeforeCompile) return;
+          const key = [mesh.geometry.id, material.id, mesh.layers.mask, mesh.castShadow,
+            mesh.receiveShadow, mesh.renderOrder, mesh.frustumCulled].join("/");
+          if (!copies.has(key)) copies.set(key, []);
+          copies.get(key).push(mesh);
+        });
+      }
+      const inverse = group.matrixWorld.clone().invert(), transform = new T.Matrix4();
+      for (const meshes of copies.values()) {
+        if (meshes.length < 2 || meshes.some(mesh => mesh.matrixWorld.determinant() <= 0)) continue;
+        const first = meshes[0];
+        const batch = new T.InstancedMesh(first.geometry, first.material, meshes.length);
+        batch.name = "Carved bridge posts static batch";
+        batch.layers.mask = first.layers.mask;
+        batch.castShadow = first.castShadow;
+        batch.receiveShadow = first.receiveShadow;
+        batch.renderOrder = first.renderOrder;
+        batch.frustumCulled = first.frustumCulled;
+        meshes.forEach((mesh, index) => batch.setMatrixAt(index, transform.multiplyMatrices(inverse, mesh.matrixWorld)));
+        batch.computeBoundingSphere();
+        group.add(batch);
+        tracked.add(batch);
+        postBatches.push({ batch, meshes });
+      }
+    }
+    for (const { batch, meshes } of postBatches) {
+      batch.visible = enabled;
+      for (const mesh of meshes) mesh.visible = !enabled;
+    }
+    return enabled ? postBatches.reduce((total, { meshes }) => total + meshes.length - 1, 0) : 0;
+  }
   return {
     group,
+    setPostBatchEnabled,
     setPostModel(source) {
       const postModel = fitModel(source, [.267, 1.319, .267]);
       if (!postModel) return;
@@ -388,8 +433,10 @@ export function buildGardenBridge(scene, surfaces, materials, colliders, registe
         const instance = postModel.clone(true);
         instance.position.set(...position);
         group.add(instance);
+        postClones.push(instance);
       }
       postFallback.visible = false;
+      if (batchPosts) setPostBatchEnabled(true);
     },
   };
 }

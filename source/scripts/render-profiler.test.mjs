@@ -78,6 +78,11 @@ test("profile separates nested shadow work and reads GPU timers only when ready"
   assert.equal(result.passes.shadow.triangles.mean, 24);
   assert.equal(result.passes.post.gpuMs.mean, 1);
   assert.equal(result.drawCalls.mean, 4);
+  assert.equal(result.frames, undefined);
+  const [raw] = profile.snapshot({ includeFrames: true }).frames;
+  assert.equal(raw.start, 0);
+  assert.equal(raw.tickCpuMs, 10);
+  assert.deepEqual(raw.passes.shadow, { cpuMs: 3, gpuMs: 3, calls: 1, triangles: 24 });
 });
 
 test("disjoint GPU samples are discarded while CPU and draw counters remain usable", () => {

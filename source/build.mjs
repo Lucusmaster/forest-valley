@@ -1,6 +1,7 @@
 import { build } from "esbuild";
 import { cp, mkdir, copyFile, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { valleyShadowDepthPlugin } from "./shadow-depth-build.mjs";
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 await mkdir("../world/assets", { recursive: true });
 await cp("public", "../world/assets", { recursive: true });
@@ -19,7 +20,7 @@ const compactShader = shader => shader
   .trim();
 
 await build({
-  plugins: [{
+  plugins: [valleyShadowDepthPlugin, {
     name: "compact-procedural-shaders",
     setup(build) {
       build.onLoad({ filter: /(?:surface-kit|camp-models|ravine|valley-weather-fx|valley-ibl|valley-sky)\.js$/ }, async ({ path }) => {

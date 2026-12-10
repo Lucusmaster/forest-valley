@@ -1,4 +1,5 @@
 import * as T from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { fitModel } from "./scene-model-placement.js";
 import { registerAttachedLight } from "./light-pool.js";
 import { clamp, moonGate, riverHalfWidth, riverX, rng, southPaths, tarotStand, walkHeight, waterfalls } from "./terrain.js";
@@ -1105,16 +1106,20 @@ export function addGardenArtistry(scene, { track, colliders, surfaces, reducedMo
   };
   const primitives = { box: new T.BoxGeometry(), cyl: new T.CylinderGeometry(.84, 1, 1, 9) };
   for (const resource of [...Object.values(materials), ...Object.values(primitives)]) track.add(resource);
+  const firstArchitecture = scene.children.length;
   addGate(scene, materials, primitives.box, track, colliders);
   addForecourt(scene, materials, primitives.box, track, colliders);
   addCorridor(scene, materials, primitives, track, colliders);
   addJunctionPavilion(scene, materials, primitives, track, colliders);
+  const fixedRoots = scene.children.slice(firstArchitecture);
   const terraceLantern = addWaterfallTerrace(scene, materials, primitives.box, track, colliders, lightPool);
+  const firstStonework = scene.children.length;
   addCourtyardScreen(scene, materials, primitives.box, track, colliders);
   addSlabs(scene, materials.stoneTint, moonGate, gateRows, "Entry bluestone", track);
   addSlabs(scene, materials.stoneTint, moonGate, southFlankRows, "Screen wall south passage bluestone", track);
   addSlabs(scene, materials.stoneTint, tarotStand, nookRows, "Tarot garden bluestone", track);
   addScholarRocks(scene, materials.stoneTint, track, colliders);
+  fixedRoots.push(...scene.children.slice(firstStonework));
   const bamboo = [
     addBamboo(scene, moonGate, -3.53, -1.06, 11, 4.28, 3321, materials, primitives, track),
     addBamboo(scene, moonGate, 3.67, -1.24, 13, 4.72, 1347, materials, primitives, track),
@@ -1125,6 +1130,63 @@ export function addGardenArtistry(scene, { track, colliders, surfaces, reducedMo
   const lights = lanterns.map((point, index) => addStoneLantern(scene, point, materials, primitives.box,
     track, colliders, (index === 0 ? moonGate : tarotStand).yaw + .14, lightPool));
   const rocker = addRocker(scene, materials, primitives, track, colliders);
+  let staticBatches;
+  function setStaticBatchEnabled(enabled) {
+    if (enabled && !staticBatches) {
+      staticBatches = [];
+      const groups = new Map();
+      for (const root of fixedRoots) {
+        root.updateWorldMatrix(true, true);
+        root.traverseVisible(mesh => {
+          if (!mesh.isMesh || mesh.isInstancedMesh || mesh.isSkinnedMesh || mesh.morphTargetInfluences) return;
+          const { material, geometry } = mesh;
+          if (!material.isMeshStandardMaterial || material.transparent || mesh.customDepthMaterial ||
+              mesh.customDistanceMaterial || geometry.drawRange.start || geometry.drawRange.count !== Infinity ||
+              mesh.matrixWorld.determinant() <= 0) return;
+          const attributes = Object.entries(geometry.attributes).sort();
+          if (attributes.some(([, value]) => value.isInterleavedBufferAttribute)) return;
+          const format = attributes.map(([name, value]) =>
+            [name, value.itemSize, value.normalized, value.array.constructor.name].join(","));
+          const key = [material.id, geometry.index !== null, mesh.layers.mask, mesh.castShadow,
+            mesh.receiveShadow, mesh.renderOrder, mesh.frustumCulled, ...mesh.matrixWorld.elements, ...format].join("/");
+          if (!geometry.boundingBox) geometry.computeBoundingBox();
+          // Leave intersecting pieces in their original draw order and keep batches local.
+          const box = geometry.boundingBox;
+          if (!groups.has(key)) groups.set(key, []);
+          const partitions = groups.get(key);
+          let partition = partitions.find(({ bounds, meshes }) =>
+            bounds.distanceToPoint(box.getCenter(new T.Vector3())) < 28 &&
+            meshes.every(part => !part.geometry.boundingBox.intersectsBox(box)));
+          if (!partition) partitions.push(partition = { bounds: box.clone(), meshes: [] });
+          partition.bounds.union(box);
+          partition.meshes.push(mesh);
+        });
+      }
+      const inverse = scene.matrixWorld.clone().invert();
+      for (const { meshes } of [...groups.values()].flat()) {
+        if (meshes.length < 2) continue;
+        const first = meshes[0], geometry = mergeGeometries(meshes.map(mesh => mesh.geometry));
+        if (!geometry) continue;
+        const batch = new T.Mesh(geometry, first.material);
+        batch.name = "Static garden architecture batch";
+        batch.layers.mask = first.layers.mask;
+        batch.castShadow = first.castShadow;
+        batch.receiveShadow = first.receiveShadow;
+        batch.renderOrder = first.renderOrder;
+        batch.frustumCulled = first.frustumCulled;
+        batch.matrix.multiplyMatrices(inverse, first.matrixWorld);
+        batch.matrixAutoUpdate = false;
+        scene.add(batch);
+        track.add(geometry);
+        staticBatches.push({ batch, meshes });
+      }
+    }
+    for (const { batch, meshes } of staticBatches ?? []) {
+      batch.visible = enabled;
+      for (const mesh of meshes) mesh.visible = !enabled;
+    }
+    return enabled ? staticBatches.reduce((total, { meshes }) => total + meshes.length - 1, 0) : 0;
+  }
   let dark = false, nextPour = 13, pourAt = -Infinity, struck = true;
   const isLit = light => light.override ?? dark;
   function toggleLantern(light) {
@@ -1142,6 +1204,7 @@ export function addGardenArtistry(scene, { track, colliders, surfaces, reducedMo
   }
   return {
     lights, rocker, isLit, toggleLantern, pour,
+    setStaticBatchEnabled,
     setLanternModel(source) {
       for (const light of lights) light.setModel(source);
     },

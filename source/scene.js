@@ -55,6 +55,7 @@ import { addWoodlandDetails } from "./woodland-details.js";
 import { addRavine } from "./ravine.js";
 import { createValleyGrade } from "./valley-grade.js";
 import { createRenderProfiler } from "./render-profiler.js";
+import { createShadowDepthWarmup } from "./shadow-depth-warmup.js";
 import { addWetland } from "./wetland.js";
 import { addEcology } from "./ecology.js";
 import { onModelsReady, preloadModels } from "./model-kit.js";
@@ -194,6 +195,8 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   const shadowSize = deviceProfile.shadowSize;
   const shadowSpan = mobile || deviceProfile.isLowEnd ? 34 : 28;
   sun.castShadow = !deviceProfile.isSoftwareGL;
+  const shadowDepthWarmup = createShadowDepthWarmup(renderer, scene, camera, sun,
+    options.shadowDepthWarmup, [1 << REFLECTION_LAYER, 1 << 6]);
   sun.shadow.mapSize.set(shadowSize, shadowSize);
   const tightShadow = createTightShadowTracker(sun, { shadowSpan, mapSize: shadowSize });
   const autoExposure = new AutoExposureController({ baseExposure: 1.04 });
@@ -334,6 +337,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   const flank = Math.round((-worldEdge.north + 15.55) / step);
   const southRows = Math.ceil((worldEdge.south * 1.23 - flank * step) / step);
   const landBounds = { east: nx * step / 2, north: -flank * step, south: (flank + southRows) * step };
+  const reflectionTerrainVariants = [];
   function addLand(start, nz, parent) {
     const
     p = [],
@@ -411,36 +415,50 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     tracked.add(geometry);
     return land;
   }
-  if (!mobile) {
-    markForWaterReflection(mount(terrain), false);
+  function mountTiles(tile) {
+    // Share the full terrain's positions, normals, UVs and colors across tiles.
+    const meshes = [], point = new T.Vector3();
+    for (let row = 0; row < nz; row += tile) {
+      for (let col = 0; col < nx; col += tile) {
+        const lastRow = Math.min(row + tile, nz), lastCol = Math.min(col + tile, nx);
+        const tileIndices = [];
+        for (let j = row; j < lastRow; j++) {
+          const first = (j * nx + col) * 6;
+          tileIndices.push(...indices.slice(first, first + (lastCol - col) * 6));
+        }
+        const geometry = new T.BufferGeometry();
+        for (const [name, attribute] of Object.entries(terrain.attributes)) geometry.setAttribute(name, attribute);
+        geometry.setIndex(tileIndices);
+        const bounds = new T.Box3();
+        for (let j = row; j <= lastRow; j++) {
+          for (let i = col; i <= lastCol; i++) {
+            point.fromBufferAttribute(terrain.attributes.position, j * (nx + 1) + i);
+            bounds.expandByPoint(point);
+          }
+        }
+        geometry.boundingBox = bounds;
+        geometry.boundingSphere = bounds.getBoundingSphere(new T.Sphere());
+        meshes.push(mount(geometry));
+      }
+    }
+    return meshes;
+  }
+  if (mobile) {
+    mountTiles(72);
     return;
   }
-  // Reuse the original smooth vertices and draw only terrain tiles in view.
-  const tile = 72;
-  const point = new T.Vector3();
-  for (let row = 0; row < nz; row += tile) {
-    for (let col = 0; col < nx; col += tile) {
-      const lastRow = Math.min(row + tile, nz), lastCol = Math.min(col + tile, nx);
-      const tileIndices = [];
-      for (let j = row; j < lastRow; j++) {
-        const first = (j * nx + col) * 6;
-        tileIndices.push(...indices.slice(first, first + (lastCol - col) * 6));
-      }
-      const geometry = new T.BufferGeometry();
-      for (const [name, attribute] of Object.entries(terrain.attributes)) geometry.setAttribute(name, attribute);
-      geometry.setIndex(tileIndices);
-      const bounds = new T.Box3();
-      for (let j = row; j <= lastRow; j++) {
-        for (let i = col; i <= lastCol; i++) {
-          point.fromBufferAttribute(terrain.attributes.position, j * (nx + 1) + i);
-          bounds.expandByPoint(point);
-        }
-      }
-      geometry.boundingBox = bounds;
-      geometry.boundingSphere = bounds.getBoundingSphere(new T.Sphere());
-      mount(geometry);
+  const land = mount(terrain);
+  markForWaterReflection(land, false);
+  let reflectionTiles;
+  reflectionTerrainVariants.push(enabled => {
+    if (enabled && !reflectionTiles) {
+      reflectionTiles = mountTiles(144);
+      for (const tile of reflectionTiles) tile.layers.set(REFLECTION_LAYER);
     }
-  }
+    if (enabled) land.layers.disable(REFLECTION_LAYER);
+    else land.layers.enable(REFLECTION_LAYER);
+    for (const tile of reflectionTiles ?? []) tile.visible = enabled;
+  });
   }
   const rainWetUniforms = { uRainIntensity: atmosphere.uniforms.uRainStrength };
   applyGenshinRainWetness(surfaces.rockMaterial, rainWetUniforms);
@@ -969,9 +987,12 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   }
   const shaderWarmQueue = new Set();
   let shaderWarmQueued = false;
+  let firstWorldRendered = false;
   function warmShaders(target = scene) {
     if (disposed || typeof renderer.compileAsync !== "function") return;
     shaderWarmQueue.add(target || scene);
+    if (shadowDepthWarmup.enabled && !firstWorldRendered) return;
+    shadowDepthWarmup.queue(target || scene);
     if (shaderWarmQueued) return;
     shaderWarmQueued = true;
     const run = () => {
@@ -1154,6 +1175,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
   const sunShafts = addSunShafts(scene, mobile, atmosphere.uniforms);
   const moments = addTrailMoments(T, scene, { ground, tracked });
   let gardenCorridor, gardenReturn, bridgeReturn, ecology, updateWetland, southValley, lakeMaples;
+  let moonLakePrototype = false;
   let deferredEnabled = false;
   let deferredStartedAt = null, stage2Ms = null;
   function zoneGroups(id) {
@@ -1250,6 +1272,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
           southValley = addSouthValley(lake.bodyGroup, { tracked, surfaces, amberGlass, mobile, atmosphere, loadModels,
             colliders, registerLamp: nearLamp(lake), detailFxGroup: lake.detailFxGroup });
           southValley.setTier(activeTier);
+          if (moonLakePrototype) southValley.setStaticBatchEnabled(true);
         });
         warmShaders(lake.bodyGroup);
         return [
@@ -1840,11 +1863,14 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
 
   function render(t, dt, speed = 0, frameMs = dt * 1000) {
     const profile = performanceCapture.beginFrame(frameMs, !mainWorldGroup.visible);
-    if (!profile) return renderFrame(t, dt, speed, frameMs);
     try {
-      return renderFrame(t, dt, speed, frameMs, profile);
+      return renderFrame(t, dt, speed, frameMs, profile ?? undefined);
     } finally {
-      profile.endFrame();
+      profile?.endFrame();
+      if (!firstWorldRendered) {
+        firstWorldRendered = true;
+        if (shadowDepthWarmup.enabled && shaderWarmQueue.size) warmShaders(shaderWarmQueue.values().next().value);
+      }
     }
   }
 
@@ -2049,6 +2075,7 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     valleyEnv.dispose();
     proceduralEnv.dispose();
     sun.shadow.dispose();
+    shadowDepthWarmup.dispose();
     performanceCapture.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
@@ -2093,6 +2120,22 @@ export function createScene(holder, onWildlifeFlight, options = {}) {
     ensureDestination,
     ensureWalkReady,
     ensureZone: (id, lod) => streamer.ensureZone(id, lod),
+    setMoonLakePrototype(enabled) {
+      moonLakePrototype = Boolean(enabled);
+      mirror?.setCropEnabled(moonLakePrototype);
+      for (const apply of reflectionTerrainVariants) apply(moonLakePrototype);
+      const combinedDraws = southValley?.setStaticBatchEnabled(moonLakePrototype) ?? 0;
+      renderer.shadowMap.needsUpdate = true;
+      return { enabled: moonLakePrototype, combinedDraws };
+    },
+    getMoonLakeReflectionCoverage: () => mirror?.getCoverage() ?? null,
+    shadowDepthWarmup,
+    setMainSceneStaticBatch(enabled, { garden: includeGarden = true, bridge = true } = {}) {
+      const gardenDraws = garden.setStaticBatchEnabled(Boolean(enabled && includeGarden));
+      const bridgeDraws = gardenBridge.setPostBatchEnabled(Boolean(enabled && bridge));
+      renderer.shadowMap.needsUpdate = true;
+      return { enabled: Boolean(enabled), gardenDraws, bridgeDraws };
+    },
     isColliderActive: collider => colliderGroups.get(collider)?.visible !== false,
     getStage2Ms: () => stage2Ms,
     setMusicAttraction: active => { musicTarget = Number(active); },

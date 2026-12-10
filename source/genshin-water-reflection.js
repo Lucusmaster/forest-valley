@@ -384,7 +384,7 @@ export class RealtimePlanarWaterRig {
   /**
    * Call EVERY frame right before rendering the main scene (0 lag, 0 edge artifacts).
    */
-  render(scene, mainCamera, waterMesh = null, profile) {
+  render(scene, mainCamera, waterMesh = null, profile, cropReflection = null) {
     // Skip if camera is underwater (looking up from beneath water surface)
     if (mainCamera.position.y < this.waterLevel) return false;
 
@@ -441,12 +441,18 @@ export class RealtimePlanarWaterRig {
     const prevShadowAuto = this.renderer.shadowMap.autoUpdate;
     const prevWaterVis = waterMesh ? waterMesh.visible : false;
     const prevAutoReset = this.renderer.info.autoReset;
+    const target = this.renderTarget;
+    const crop = cropReflection?.(this.textureMatrix, target.width, target.height);
 
     if (waterMesh) waterMesh.visible = false;
     this.renderer.shadowMap.autoUpdate = false;
     if (profile) this.renderer.info.autoReset = false;
     try {
-      this.renderer.setRenderTarget(this.renderTarget);
+      if (crop) {
+        target.scissor.copy(crop);
+        target.scissorTest = true;
+      }
+      this.renderer.setRenderTarget(target);
       // Three clears color backgrounds before drawing, including on the fast path.
       if (!scene.isScene || !scene.background?.isColor ||
           !this.renderer.autoClearColor || !this.renderer.autoClearDepth) {
@@ -454,6 +460,10 @@ export class RealtimePlanarWaterRig {
       }
       this.renderer.render(scene, this.virtualCamera);
     } finally {
+      if (crop) {
+        target.scissor.set(0, 0, target.width, target.height);
+        target.scissorTest = false;
+      }
       this.renderer.setRenderTarget(prevTarget);
       this.renderer.shadowMap.autoUpdate = prevShadowAuto;
       this.renderer.info.autoReset = prevAutoReset;
